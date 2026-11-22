@@ -509,6 +509,7 @@ aside.drawer,dialog#modal.modal,dialog#modal.modal.wide,dialog#modal.modal.xwide
 #modal select.inp{max-width:100%}
 #modal .nota-ayuda-ui{grid-column:1/-1;margin:0 0 12px;max-width:90ch}
 #ayuda ol{padding-left:24px}#ayuda li{margin:10px 0}#ayuda dt{font-weight:700}#ayuda dd{margin:2px 0 12px}
+[data-n2-ficha] [aria-current="step"]{background:#fff1e6;color:#8b3a00;border:1px solid currentColor}
 </style>
 </head>
 <body>
@@ -2143,6 +2144,7 @@ Object.assign(ACT,{ respaldo: async()=>{ const cols=['bienes','mantenimientos','
     for(const [tid,t]of Object.entries(S.data.tomas||{})){if(!esAnual(t))continue;const path=`tomas/${tid}/actasCR`;out.colecciones[path]=await coleccionCR(path);for(const op of Object.keys(out.colecciones[path]))out.colecciones[`${path}/${op}/filas`]=await coleccionCR(`${path}/${op}/filas`);}
     await rcRespaldar(out);
     await cfRespaldar(out);
+    await n2Respaldar(out);
     const n=Object.values(out.colecciones).reduce((a,o)=>a+Object.keys(o).length,0);
     await guardarArchivo(`Respaldo_Control_de_Bienes_${today()}.json`, new Blob([JSON.stringify(out)],{type:'application/json'})); toast(`Respaldo con ${n} registros.`); },
   tEliminar(){ const t={id:S.tomaSel,...S.data.tomas[S.tomaSel]}; if(t.estado!=='abierta'){ toast('Solo se puede eliminar una toma abierta.'); return; }
@@ -2691,6 +2693,25 @@ function fechaNormalizada(v){
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));
  return {v:(Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second)-Date.UTC(1899,11,30))/864e5,s:'fechaHora'};
 }
+function n2AmpliarExcel(sheets,meta,add,D,nombre){
+ const entries=o=>Object.entries(o||{}).sort(([a],[b])=>a.localeCompare(b,'es',{numeric:true}));
+ const texto=v=>v==null?'':typeof v==='object'?JSON.stringify(v,(k,x)=>['u','uResp','uAnul'].includes(k)?nombre(x):x):String(v);
+ const si=v=>v==null?'':v?'Sí':'No';
+ const campos=['Clase','Etapa','FechaRegistroOficial','UbicaciónEspacioID','UbicaciónTexto','Provisional','ElementoNoRegistrado','MedidasInmediatas','PrimeraRespuesta','RespuestaHasta','FechaEvaluación','Diagnóstico','Procede','Ejecutor','Cobertura','Garantía','AutorizaciónRequerida','Motivos','IntervenciónPreparada','CostoEstimado','ÁreaGasto','Responsable','DuplicadaDe','NEventos','NEvidencias'];
+ const fsh=sheets.find(s=>s.name==='Fallas');
+ fsh.rows[0].push(...campos.map(v=>({v,s:'h'})));meta.find(s=>s.name==='Fallas').heads.push(...campos);
+ entries(D.fallas).forEach(([fid,f],i)=>{
+  const e=f.evaluacion||{},evt=D[`fallas/${fid}/eventos`]?.['EVT-1'],objetivo=D.bienes?.[f.bienIds?.[0]||f.bienId]||D.equipos?.[f.bienIds?.[0]||f.bienId];
+  const ubicacionN2=n2Ubicacion(f,D),uid=ubicacionN2.ubicacionEspacioId||'';
+  const etapa=f.etapa||(f.estado==='reportada'?'registrada':f.estado==='aceptada'?'en_atencion':'descartada');
+  fsh.rows[i+1].push(f.clase||'incidencia',etapa,evt?.accion==='registro'?fechaNormalizada(evt.t):'',uid,ubicacionN2.ubicacionTexto||'',D.espacios?.[uid]?.nivel==='ambiente'&&D.espacios[uid].activo!==false&&!D.espacios[uid]._del?'No':'Sí',f.elementoTexto||'',texto(f.medidasInmediatas),texto(f.primeraRespuesta),fechaNormalizada(f.respuestaHasta),fechaNormalizada(e.t),e.diagnostico||'',si(e.procede),e.ejecutor||'',e.cobertura||'',e.garantia||'',si(e.autorizacionRequerida),(e.motivos||[]).join('\n'),texto(f.intervencionPreparada),f.costoEstimado??'',D.areas?.[f.areaGastoId]?.nombre||f.areaGastoId||'',D.personas?.[f.responsableId]?.nombre||f.responsableId||'',f.duplicadaDe||'',f.nEventos??0,f.nEvidencias??0);
+ });
+ fsh.cols.push(...campos.map(()=>28));fsh.filter=`A1:${XL.col(fsh.rows[0].length-1)}${fsh.rows.length}`;
+ const rows=grupo=>entries(D.fallas).flatMap(([fid])=>entries(D[`fallas/${fid}/${grupo}`]).sort(([a],[b])=>Number(a.split('-').pop())-Number(b.split('-').pop())).map(([id,v])=>[fid,id,v]));
+ add('Eventos',['FallaID','EventoID','Acción','Detalle','Usuario','Fecha','Prev','Después','RefID','EvidenciaID'],rows('eventos').map(([fid,id,v])=>[fid,id,v.accion||'',v.detalle||'',nombre(v.u),fechaNormalizada(v.t),texto(v.prev),texto(v.despues),texto(v.refId),v.evidenciaId||'']));
+ add('Evidencias',['FallaID','EvidenciaID','Tipo','Número','FechaDocumento','Enlace','Descripción','Usuario','FechaRegistro','Anulada','MotivoAnulación','UsuarioAnulación','FechaAnulación'],rows('evidencias').map(([fid,id,v])=>[fid,id,v.tipo||'',v.numero||'',fechaNormalizada(v.fecha),v.enlace||'',v.descripcion||'',nombre(v.u),fechaNormalizada(v.t),si(v.anulada),v.motivoAnulacion||'',nombre(v.uAnul),fechaNormalizada(v.tAnul)]));
+}
+
 function tablasNormalizadas(datos=S.data,usuarios=S.usuarios){
  const D=structuredClone(datos),U=structuredClone(usuarios||{}),cfg=D.config||{},sheets=[],meta=[];
  const entries=o=>Object.entries(o||{}).sort(([a],[b])=>a.localeCompare(b,'es',{numeric:true}));
@@ -2723,9 +2744,10 @@ function tablasNormalizadas(datos=S.data,usuarios=S.usuarios){
  add('Revisar',['Tabla','Fila','Campo','ValorFaltante','Referencia'],fallas.map(x=>[x.tabla,x.fila,x.campo,x.valor,x.referencia]));
  add('Fallas',['FallaID','BienID','BienIDs','EspacioID','Texto','Estado','Prioridad','Plazo','MantenimientoID','MantenimientoIDs','OsIDs','Usuario','Fecha'],entries(D.fallas).map(([id,f])=>[id,f.bienId||'',list(fallaObjetivos(f)),f.espacioId||'',f.texto||'',f.estado||'',f.prioridad||'media',fechaNormalizada(f.plazo),f.mantenimientoId||'',list(fallaOTIds(f)),list(f.osIds||[]),nombre(f.u),fechaNormalizada(f.t)]));
  add('OrdenesCompra',['OrdenID','Clase','Numero','Estado','FallaID','MantenimientoID','Fecha','Total'],entries(D.ordenesCompra).map(([id,o])=>[id,o.clase||'',o.numero||'',o.estado||'',o.fallaId||'',o.mantenimientoId||'',fechaNormalizada(o.fecha),cash(o.total)]));
+ n2AmpliarExcel(sheets,meta,add,D,nombre);
  const tipo=(h,tabla)=>tabla==='Fallas'&&h==='Prioridad'?'Texto':/^(BienIDs|MantenimientoIDs|OsIDs)$/.test(h)?'Lista de IDs, uno por línea':/^(IDEtiqueta|PrioridadCR|Prioridad|Cantidad|PeriodicidadMeses|Orden|Fila|Esperados|Encontrados|NoLocalizados|PorConciliar|Sobrantes|RelacionAspecto|x|y|w|h|#)$/.test(h)?'Número':/^(ValorHistorico|ValorNeto|Costo)$/.test(h)?'Número, 2 decimales':/^(Fecha.*|Plazo|Inicio|Cierre|UltimaVerificacion|Creado|Actualizado)$/.test(h)?'Fecha Excel (hora en Lima si corresponde)':'Texto';
  const aclaracion={BienID:'Clave del documento de bien (código ADM); texto, nunca número.',IDEtiqueta:'ID impreso, entero e inmutable.',AmbienteID:'Clave global PlanoID/AmbienteLocalID. Vacío si solo hay ubicación escrita.',BienesAlta:'Códigos ADM de bienes regularizados, separados por salto de línea.',Origen:'Se usa el origen guardado o el lote de rangos. Los conteos antiguos sin metadatos no permiten distinguir entrada manual y escaneo.',Sobrantes:'Unidades sobrantes de la toma.',Esperados:'Número de bienes del alcance.',CR:'Código de responsabilidad como texto; conserva ceros.',Usuario:'Nombre disponible; nunca se exporta el uid.',Imagen:'Referencia o imagen incorporada como texto. El archivo normalizado no sustituye al respaldo JSON.'};
- const read=[['Metadato','', '', '', 'Fecha y hora de exportación',fechaNormalizada(nowIso())],['Metadato','','','','Usuario',S.myName||'Usuario local'],['Metadato','','','','Versión','Control de Bienes · Etapa 2.3 · esquema 1'],['Nota','','','','Fechas','Fechas sin hora se conservan; instantes se muestran en America/Lima. Valores originales no se redondean: solo el formato muestra 2 decimales.'],['Nota','','','','Alcance','Tablas del estado cargado. No contiene contraseñas, uid ni datos internos de autenticación. Para restaurar usa el respaldo JSON.'],...meta.map(x=>['Conteo',x.name,'','','Filas de datos',x.n]),...meta.flatMap(x=>x.heads.map(h=>['Campo',x.name,h,tipo(h,x.name),aclaracion[h]||h.replace(/([a-z])([A-Z])/g,'$1 $2'), ''])),...relaciones.map(([f,c,t,k])=>['Relación',f,c,'Texto',`${f}.${c} → ${t}.${k}; vacío permitido si no tiene vínculo.`,'']),['Relación','Sobrantes','BienesAlta','Lista de códigos','Cada código → Bienes.BienID','']];
+ const read=[['Metadato','', '', '', 'Fecha y hora de exportación',fechaNormalizada(nowIso())],['Metadato','','','','Usuario',S.myName||'Usuario local'],['Metadato','','','','Versión','Control de Bienes · Etapa 2.3 · esquema 1'],['Nota','','','','Fechas','Fechas sin hora se conservan; instantes se muestran en America/Lima. Valores originales no se redondean: solo el formato muestra 2 decimales.'],['Nota','','','','Alcance','Tablas del estado cargado. No contiene contraseñas, uid ni datos internos de autenticación. Para restaurar usa el respaldo JSON.'],['Nota','','','','Historial N2','FechaRegistroOficial copia EVT-1 únicamente cuando su acción es registro. En datos anteriores reconstruidos queda vacía; no se inventan eventos de servidor.'],...meta.map(x=>['Conteo',x.name,'','','Filas de datos',x.n]),...meta.flatMap(x=>x.heads.map(h=>['Campo',x.name,h,tipo(h,x.name),aclaracion[h]||h.replace(/([a-z])([A-Z])/g,'$1 $2'), ''])),...relaciones.map(([f,c,t,k])=>['Relación',f,c,'Texto',`${f}.${c} → ${t}.${k}; vacío permitido si no tiene vínculo.`,'']),['Relación','Sobrantes','BienesAlta','Lista de códigos','Cada código → Bienes.BienID','']];
  for(const h of ['Registro','Hoja','Columna','Tipo','Descripcion','Valor'])read.push(['Campo','Léeme',h,'Texto',h,'']);
 
  read.push(['Aviso','Revisar','','',`${fallas.length} referencias incompletas, ver Léeme`,fallas.length]);
@@ -2745,6 +2767,7 @@ async function exportarTodoExcel(){
    const path=`tomas/${tid}/conteos`,snap=await FS.collection(path).get({source:'server'}),rows={};
    snap.docs.forEach(doc=>{const v=doc.data();if(!v._del)rows[doc.id]=v;});datos[path]=rows;
   }
+  for(const fid of Object.keys(datos.fallas||{}))for(const grupo of ['eventos','evidencias']){const path=`fallas/${fid}/${grupo}`;if(FS){const snap=await FS.collection(path).get({source:'server'});datos[path]=Object.fromEntries(snap.docs.filter(d=>!d.data()._del).map(d=>[d.id,d.data()]));}else datos[path]=structuredClone(S.data[path]||{});}
   const {sheets,fallas}=tablasNormalizadas(datos,usuarios);
   for(const sh of sheets){if(sh.rows.length>1048576)throw new Error(`La hoja ${sh.name} supera el límite de filas de Excel.`);for(const row of sh.rows)for(const cell of row){const v=cell&&typeof cell==='object'?cell.v:cell;if(typeof v==='string'&&v.length>32767)throw new Error(`La hoja ${sh.name} contiene un texto que supera el límite de Excel (32767 caracteres). No se recortó el texto.`);}}
   await guardarArchivo(`Control_de_Bienes_Normalizado_${today()}.xlsx`,await xlsxBlob(sheets));
@@ -3418,6 +3441,61 @@ function ppVistaPrevia(ids,desde){
  }});
 }
 
+// Solo lectura. Recibe las colecciones de un respaldo, nunca consulta ni escribe Firebase.
+function n2Integridad(colecciones){
+ const C=colecciones||{},problemas=[],F=C.fallas||{},activo=d=>!!d&&!d._del;
+ const agregar=(ruta,motivo)=>problemas.push({ruta,motivo});
+ const lista=(d,campo,ruta)=>{const v=d[campo];if(v==null)return [];if(!Array.isArray(v)||v.some(id=>typeof id!=='string'||!id||id.includes('/'))){agregar(ruta,'Lista '+campo+' inválida.');return [];}return v;};
+ const etapa=f=>f.etapa||(f.estado==='reportada'?'registrada':f.estado==='aceptada'?'en_atencion':'descartada');
+ for(const [fid,f]of Object.entries(F)){
+  if(!activo(f))continue;
+  const ruta='fallas/'+fid,e=etapa(f),estado={registrada:'reportada',evaluada:'reportada',en_atencion:'aceptada',descartada:'descartada',duplicada:'descartada'}[e];
+  if(!estado||estado!==f.estado)agregar(ruta,'Estado y etapa incoherentes.');
+  for(const [grupo,campo,prefijo]of [['eventos','nEventos','EVT-'],['evidencias','nEvidencias','EV-']]){
+   const p=ruta+'/'+grupo,docs=C[p]||{},n=f[campo]??0,ids=Object.keys(docs);
+   if(!Number.isSafeInteger(n)||n<0||(grupo==='eventos'&&campo in f&&n<1)||(grupo==='evidencias'&&n>100))agregar(ruta,'Contador '+campo+' inválido.');
+   else{
+    if(ids.length!==n)agregar(p,'El contador '+campo+' no coincide con los documentos.');
+    // Acotado por los documentos recibidos: un contador corrupto no bloquea la pantalla.
+    const esperados=new Set(Array.from({length:Math.min(n,ids.length+1)},(_,i)=>prefijo+(i+1)));
+    for(const id of esperados)if(!docs[id])agregar(p+'/'+id,'Falta el documento consecutivo.');
+    for(const id of ids)if(!new RegExp('^'+prefijo+'[1-9][0-9]*$').test(id)||Number(id.slice(prefijo.length))>n)agregar(p+'/'+id,'ID fuera de la secuencia.');
+   }
+   for(const [id,d]of Object.entries(docs))if(!d.u||!d.t)agregar(p+'/'+id,'Falta autor u hora.');
+  }
+  const idsOT=lista(f,'mantenimientoIds',ruta),idsOS=lista(f,'osIds',ruta),idsBien=lista(f,'bienIds',ruta);
+  if(new Set(idsOT).size!==idsOT.length)agregar(ruta,'La lista de mantenimientos tiene IDs duplicados.');
+  const ots=[...new Set([...idsOT,...(f.mantenimientoId?[f.mantenimientoId]:[])])];
+  // Compatibilidad de enlaces anteriores a mantenimientoIds.
+  if(!ots.length&&C.mantenimientos?.['OT-'+fid]?.fallaId===fid)ots.push('OT-'+fid);
+  for(const [col,ids]of [['mantenimientos',ots],['ordenesCompra',idsOS]]){
+   if(new Set(ids).size!==ids.length)agregar(ruta,'La lista de '+col+' tiene IDs duplicados.');
+   for(const id of ids){const d=C[col]?.[id];if(!activo(d)||d.fallaId!==fid)agregar(col+'/'+id,'Enlace de la incidencia inexistente o ajeno.');}
+  }
+  for(const bid of idsBien.length?idsBien:f.bienId?[f.bienId]:[]){const d=C.bienes?.[bid]||C.equipos?.[bid];if(!activo(d)||d.etapa==='baja')agregar(ruta,'Objetivo no disponible: '+bid);}
+ }
+ for(const [col,campo]of [['mantenimientos','mantenimientoIds'],['ordenesCompra','osIds']])for(const [id,d]of Object.entries(C[col]||{})){
+  if(!activo(d)||!d.fallaId)continue;const f=F[d.fallaId],ids=Array.isArray(f?.[campo])?f[campo]:[];
+  if(!activo(f)||!ids.includes(id)&&!(col==='mantenimientos'&&(f.mantenimientoId===id||!f.mantenimientoIds?.length&&id==='OT-'+d.fallaId)))agregar(col+'/'+id,'OT/OS con fallaId no listada en su incidencia.');
+ }
+ for(const p of Object.keys(C))if(/^fallas\/[^/]+\/(eventos|evidencias)$/.test(p)&&!activo(F[p.split('/')[1]])&&Object.keys(C[p]).length)agregar(p,'Subcolección sin incidencia.');
+ return problemas;
+}
+
+async function n2Respaldar(out){
+ for(const fid of Object.keys(out.colecciones.fallas||{}))for(const grupo of ['eventos','evidencias']){
+  const p=`fallas/${fid}/${grupo}`;out.colecciones[p]=await coleccionCR(p);
+ }
+ out.integridadIncidencias=n2Integridad(out.colecciones);
+}
+function n2RestaurarTiempos(v){
+ if(!v||typeof v!=='object')return v;
+ if(Array.isArray(v))return v.map(n2RestaurarTiempos);
+ const keys=Object.keys(v);
+ if(keys.length===2&&keys.includes('seconds')&&keys.includes('nanoseconds')&&Number.isInteger(v.seconds)&&Number.isInteger(v.nanoseconds))return new firebase.firestore.Timestamp(v.seconds,v.nanoseconds);
+ return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,n2RestaurarTiempos(x)]));
+}
+
 // Compatibilidad concentrada: los documentos anteriores no necesitan migración.
 function fallaObjetivos(f){return Array.isArray(f?.bienIds)&&f.bienIds.length?f.bienIds:f?.bienId?[f.bienId]:[];}
 function fallaOTIds(f){return [...new Set([...(f?.mantenimientoIds||[]),...(f?.mantenimientoId?[f.mantenimientoId]:[])])];}
@@ -3431,7 +3509,7 @@ function fallaEstado(f){
  return ids.length&&M.every(m=>m&&!m._del&&['completado','cancelado'].includes(m.estado))&&M.some(m=>m.estado==='completado')?'atendida':'en_curso';
 }
 const FALLA_EST={reportada:'Por aceptar',en_curso:'En curso',atendida:'Atendida',sin_atencion:'Aceptada sin atención',descartada:'Descartada'};
-const FALLA_PRI={alta:'Alta',media:'Media',baja:'Baja'};
+const FALLA_PRI={critica:'Crítica',alta:'Alta',media:'Media',baja:'Baja'};
 const FALLA_FILTROS=[['pendientes','Pendientes'],['atrasadas','Atrasadas'],['reportada','Por aceptar'],['en_curso','En curso'],['atendida','Atendidas'],['descartada','Descartadas']];
 function fallaPrioridad(f){return Object.hasOwn(FALLA_PRI,f.prioridad)?f.prioridad:'media';}
 function fallaPendiente(f){return ['reportada','en_curso','sin_atencion'].includes(fallaEstado(f));}
@@ -3444,7 +3522,7 @@ function fallaObjetivosHtml(f,soloCodigos=false){if(f.espacioId)return `<button 
 function fallaAvance(f){const ids=fallaOTIds(f),M=ids.map(id=>S.data.mantenimientos[id]),n=e=>M.filter(m=>m?.estado===e).length;return ids.length?`${ids.length} OT: ${n('completado')} completada${n('completado')===1?'':'s'}, ${M.filter(m=>m&&ordenAbierta(m)).length} en curso${n('cancelado')?', '+n('cancelado')+' canceladas':''}${M.some(m=>!m||m._del)?' · Hay órdenes no disponibles':''}`:'Sin OT';}
 function fallaOSHtml(f){const OS=fallaOS(f);return OS.length?OS.map(o=>`<button class="btn link" data-act="ocVer" data-id="${esc(o.id)}">OS ${esc(o.numero||'sin número')} · ${esc(o.estado)}</button>`).join(' · '):'Sin OS';}
 function fallasFichaHtml(id){const L=fallas().filter(f=>fallaObjetivos(f).includes(id));return `<section data-fallas-bien><h3 class="sec">Fallas reportadas (${L.length})</h3>${L.map(f=>`<p>${fallaEtiquetas(f)} ${esc(f.texto)} <button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Ver seguimiento</button><span class="small muted"> · ${fmtDT(f.t)}</span></p>`).join('')||'<p class="hint">No hay fallas reportadas.</p>'}${!S.readonly?`<button class="btn sm" data-act="fReportar" data-id="${esc(id)}">Reportar falla</button>`:''}</section>`;}
-function fallasResumenHtml(){const L=fallas();return `<section class="card" data-resumen-fallas><h3>Fallas e incidencias</h3><div class="row"><button class="btn" data-act="fFiltroIr" data-id="atrasadas">${L.filter(fallaAtrasada).length} atrasadas</button><button class="btn" data-act="fFiltroIr" data-id="reportada">${L.filter(f=>fallaEstado(f)==='reportada').length} por aceptar</button></div></section>`;}
+function fallasResumenHtml(){const L=fallas();return `<section class="card v2-info" data-resumen-fallas><h3>Fallas e incidencias</h3><div class="row"><button class="btn" data-act="fFiltroIr" data-id="atrasadas">${L.filter(fallaAtrasada).length} atrasadas</button><button class="btn" data-act="fFiltroIr" data-id="reportada">${L.filter(f=>fallaEstado(f)==='reportada').length} por aceptar</button></div></section>`;}
 function vFallas(){const todas=fallasOrdenadas(),filtro=S.fFalla||'pendientes',L=todas.filter(f=>fallaFiltra(f,filtro));return `<div class="row between"><h2>Fallas e incidencias</h2>${!S.readonly?'<button class="btn primary" data-act="fReportar">Reportar falla</button>':''}</div><div class="row" role="group" aria-label="Filtrar fallas">${FALLA_FILTROS.map(([k,l])=>`<button class="btn ${k===filtro?'primary':''}" data-act="fFiltro" data-id="${k}" aria-pressed="${k===filtro}">${l} (${todas.filter(f=>fallaFiltra(f,k)).length})</button>`).join('')}</div>${L.map(f=>`<article class="card" data-falla="${esc(f.id)}"><div class="row">${fallaEtiquetas(f)}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(f.texto)}</p><div>${fallaObjetivosHtml(f,true)}</div><p class="small muted">Reportada: ${fmtDT(f.t)} · ${esc(who(f.u))} · Plazo: ${f.plazo?fmtD(f.plazo):'Sin plazo'}${f.motivo?' · Motivo: '+esc(f.motivo):''}</p><p class="small">${fallaAvance(f)} · ${fallaOSHtml(f)}</p><div class="row">${f.estado==='reportada'&&S.admin&&!S.readonly?`<button class="btn sm primary" data-act="fAceptar" data-id="${esc(f.id)}">Aceptar: crear ${f.espacioId?1:fallaObjetivos(f).length} OT</button><button class="btn sm" data-act="fDescartar" data-id="${esc(f.id)}">Descartar</button>`:''}<button class="btn sm" data-act="fSeguimiento" data-id="${esc(f.id)}">Ver seguimiento</button>${fallaEstado(f)==='sin_atencion'&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fNuevaOT" data-id="${esc(f.id)}">Crear otra OT</button>`:''}${fallaPendiente(f)&&!S.readonly?`<button class="btn sm" data-act="fEditarPlazo" data-id="${esc(f.id)}">Cambiar plazo</button>`:''}${f.estado==='aceptada'&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(f.id)}">Crear OS</button>`:''}</div></article>`).join('')||'<p class="empty">No hay fallas para este filtro.</p>'}`;}
 function fallaValidarObjetivos(f){const ids=fallaObjetivos(f);if(f.espacioId){if(ids.length)throw new Error('Elige bienes o un espacio, no ambos.');const e=S.data.espacios?.[f.espacioId];if(!e||e._del||e.activo===false)throw new Error('Elige un espacio activo.');return;}
  if(ids.length<1||ids.length>50)throw new Error('Elige entre 1 y 50 bienes o equipos.');if(new Set(ids).size!==ids.length)throw new Error('No se permiten bienes duplicados.');for(const id of ids){const x=fallaObjetivo(id);if(!x||x.etapa==='baja')throw new Error('Un bien o equipo está de baja o ya no existe.');}}
@@ -3477,7 +3555,7 @@ Object.assign(ACT,{
  prDesactivar(id){exigirAdmin();confirmBox('Desactivar proveedor','El proveedor dejará de estar disponible para nuevas asignaciones. Las órdenes anteriores se conservan.','Desactivar',async()=>{exigirAdmin();await patch('proveedores',id,{activo:false,act:nowIso()});});},
  ppNuevo(){planForm();},ppEditar(id){planForm(id);},
  ppGenerar(){exigirAdmin();const P=planesPreventivos().filter(p=>p.activo!==false);openForm({title:'Generar programación',fields:[{k:'desde',l:'Programar desde',t:'date',req:true,v:today()},{k:'planes',l:'Planes a incluir',t:'checks',full:true,req:true,v:P.map(p=>p.id),opts:P.map(p=>[p.id,p.nombre])}],ok:'Ver vista previa',submit:async v=>{exigirAdmin();if(!e3FechaValida(v.desde))return {error:'Indica una fecha válida.'};if(v.planes.some(id=>!P.some(p=>p.id===id)))return {error:'Elige los planes de la lista.'};ppVistaPrevia(v.planes,v.desde);return {keep:true};}});},
- fReportar(bienId){exigirEscritura();S.fDraft=bienId?[bienId]:[];const fecha=today();let manual=false;
+ fReportar(bienId){exigirEscritura();n2SugerirUbicacionActual=null;S.fDraft=bienId?[bienId]:[];const fecha=today();let manual=false;
  openForm({title:'Reportar falla',fields:[{k:'modo',l:'¿Qué se malogró?',t:'select',opts:[['bienes','Uno o varios bienes'],['espacio','Algo del local (un espacio)']],v:'bienes',full:true},{k:'espacioId',l:'Espacio',t:'select',opts:[['','Elige un espacio'],...vivos(S.data.espacios||{}).filter(e=>e.activo!==false).map(e=>[e.id,espacioNombre(e.id)]).sort((a,b)=>a[1].localeCompare(b[1],'es'))],full:true},{k:'texto',l:'Describe la falla (máximo 500 caracteres)',t:'textarea',full:true,req:true},{k:'prioridad',l:'Prioridad',t:'select',opts:Object.entries(FALLA_PRI),v:'media',req:true},{k:'plazo',l:'Plazo',t:'date',v:fallaPlazo('media',fecha),req:true}],submit:async v=>{
   exigirEscritura();const texto=v.texto.trim();if(!texto||texto.length>500)return {error:'Escribe la falla con un máximo de 500 caracteres.'};if(!Object.hasOwn(FALLA_PRI,v.prioridad))return {error:'Elige una prioridad válida.'};if(!e3FechaValida(v.plazo)||v.plazo<today())return {error:'Indica un plazo válido, no anterior a la fecha del reporte.'};
   const bienIds=v.modo==='espacio'?[]:[...S.fDraft],espacioId=v.modo==='espacio'?v.espacioId:null;try{fallaValidarObjetivos({bienIds,espacioId});}catch(e){return {error:e.message};}
@@ -3563,7 +3641,7 @@ function ecoPresupuesto(anio){const P=S.data.presupuestos?.[String(anio)]||{},G=
 function presBarra(gastado,presupuesto){const pasa=gastado>presupuesto,pct=presupuesto>0?Math.min(100,gastado/presupuesto*100):gastado?100:0;return `<div class="progress" aria-label="Avance del gasto" title="${esc(money(gastado)+' de '+money(presupuesto))}"><i style="width:${pct}%;${pasa?'background:var(--bad)':''}"></i></div>${pasa?'<span class="small" style="color:var(--bad)">El gasto supera el presupuesto</span>':''}`;}
 function vPresupuesto(){const anio=Number(S.presAnio)||Number(today().slice(0,4)),R=ecoPresupuesto(anio),fila=(l,p,g,c,s)=>`<tr ${g>p?'style="color:var(--bad)"':''}><th>${esc(l)}</th><td class="num">${money(p)}</td><td class="num">${money(g)}</td><td class="num">${money(c)}</td><td class="num">${money(s)}</td><td>${presBarra(g,p)}</td></tr>`;
  return `<div class="row between"><h2>Presupuesto anual de mantenimiento</h2>${S.admin&&!S.readonly?'<button class="btn primary" data-act="presEditar">Editar presupuesto</button>':''}</div><label>Año <input class="inp" id="pres-anio" style="max-width:160px" type="number" min="1900" max="9999" aria-label="Año del presupuesto" value="${anio}"></label><p class="muted">Comprometido: órdenes de servicio aprobadas del año, pendientes de conformidad. Saldo = presupuesto − gastado − comprometido.</p>${!S.data.presupuestos?.[anio]?'<p class="hint">Aún no se registró el presupuesto de este año.</p>':''}<div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>Total / Área</th><th>Presupuesto</th><th>Gastado</th><th>Comprometido</th><th>Saldo</th><th>Avance</th></tr></thead><tbody>${fila('Total general',R.total,R.gastado,R.comprometido,R.saldo)}${R.areas.map(r=>fila(r.nombre,r.presupuesto,r.gastado,r.comprometido,r.saldo)).join('')}</tbody></table></div></div><p>${esc(R.P.nota||'')}</p>`;}
-async function ecoTransaccion(paths,fn){try{return await transaccionCR(paths,fn);}catch(e){console.error('Económico',paths,e);throw new Error('No se pudo guardar. Motivo: '+(e?.code?e.code+': ':'')+(e?.message||String(e)));}}
+async function ecoTransaccion(paths,fn,op={}){try{return await n2EcoTransaccion(paths,fn,op);}catch(e){if(e._n2Registrado)throw e;console.error('Económico',paths,e);throw new Error('No se pudo guardar. Motivo: '+(e?.code?e.code+': ':'')+(e?.message||String(e)));}}
 const presContenido=p=>p&&{año:p.año,total:p.total,porArea:p.porArea||{},nota:p.nota||''};
 function presForm(){exigirAdmin();const anio=Number(S.presAnio)||Number(today().slice(0,4)),P=structuredClone(S.data.presupuestos?.[anio]||null),ids=[...new Set([...areas().map(a=>a.id),...Object.keys(P?.porArea||{})])];openForm({title:'Presupuesto '+anio,note:'Montos en soles. El total general y la distribución por área se registran por separado.',fields:[{k:'total',l:'Presupuesto total (S/)',t:'number',v:P?.total??0,req:true},...ids.map((id,i)=>({k:'area'+i,l:arNombre(id)||id||'Sin área',t:'number',v:P?.porArea?.[id]??0})),{k:'nota',l:'Nota',t:'textarea',full:true,v:P?.nota||''}],submit:async v=>{exigirAdmin();if(!ecoDinero(v.total)||ids.some((id,i)=>v['area'+i]!=null&&!ecoDinero(v['area'+i])))return {error:'Los montos deben ser números mayores o iguales a cero.'};const porArea=Object.fromEntries(ids.map((id,i)=>[id,ecoCent(v['area'+i]??0)/100]));await ecoTransaccion(['presupuestos/'+anio],([actual])=>{exigirAdmin();if(jsonEstable(presContenido(actual))!==jsonEstable(presContenido(P)))throw new Error('Otra persona cambió el presupuesto. Ábrelo de nuevo.');return {writes:[['presupuestos/'+anio,{año:anio,total:ecoCent(v.total)/100,porArea,nota:v.nota,act:nowIso(),uAct:S.me}]]};});toast('Presupuesto guardado.');}});}
 
@@ -3571,7 +3649,7 @@ function presForm(){exigirAdmin();const anio=Number(S.presAnio)||Number(today().
 function ocTotales(items,noAfecto){let cent=0;for(const x of items){const q=Number(x.cantidad),p=Number(x.precioUnit);if(!Number.isFinite(q)||q<=0||!Number.isFinite(p)||p<0)throw new Error('Cada ítem necesita cantidad mayor que cero y precio no negativo.');cent+=ocImporteCent(q,p);}if(!Number.isSafeInteger(cent))throw new Error('El total supera el límite permitido.');const igv=noAfecto?0:ecoRedondear(BigInt(cent)*18n,100n);if(!Number.isSafeInteger(cent+igv))throw new Error('El total supera el límite permitido.');return {subtotal:cent/100,igv:igv/100,total:(cent+igv)/100};}
 const ocContenido=o=>o&&{fallaId:o.fallaId||null,clase:o.clase,fecha:o.fecha,proveedorId:o.proveedorId,areaId:o.areaId||null,items:o.items||[],noAfectoIgv:!!o.noAfectoIgv,subtotal:o.subtotal,igv:o.igv,total:o.total,condiciones:o.condiciones||{},observaciones:o.observaciones||'',mantenimientoId:o.mantenimientoId||null,visitaId:o.visitaId||null,contratoId:o.contratoId||null,anexo:o.anexo||[],cotizacion:o.cotizacion||''};
 function ocValidar(o,referencias){
- if(o.fallaId){const f=referencias?referencias.falla:S.data.fallas?.[o.fallaId];if(o.clase!=='OS'||!f||f._del||f.estado!=='aceptada')throw new Error('La falla enlazada debe estar aceptada.');}
+ if(o.fallaId){const f=referencias?referencias.falla:S.data.fallas?.[o.fallaId];fallaPermiteIntervencion(f);if(o.clase!=='OS'||!f||f._del||f.estado!=='aceptada')throw new Error('La falla enlazada debe estar aceptada.');}
  if(!['OC','OS'].includes(o.clase))throw new Error('Elige orden de compra o de servicio.');if(!e3FechaValida(o.fecha))throw new Error('Indica una fecha válida.');
  const proveedor=referencias?referencias.proveedor:S.data.proveedores?.[o.proveedorId];if(!o.proveedorId||!proveedor||proveedor._del||proveedor.activo===false)throw new Error('Elige un proveedor activo.');
  const area=referencias?referencias.area:S.data.areas?.[o.areaId];if(o.areaId&&(!area||area._del))throw new Error('El área solicitante ya no existe.');
@@ -3583,8 +3661,8 @@ function ocValidar(o,referencias){
 }
 function ocReferencias(d){const paths=['proveedores/'+d.proveedorId];if(d.areaId)paths.push('areas/'+d.areaId);if(d.clase==='OS'&&d.mantenimientoId)paths.push('mantenimientos/'+d.mantenimientoId);if(d.visitaId)paths.push('visitas/'+d.visitaId);if(d.fallaId)paths.push('fallas/'+d.fallaId);return paths;}
 function ocRefs(d,docs){let i=0;return {proveedor:docs[i++],area:d.areaId?docs[i++]:null,mantenimiento:d.clase==='OS'&&d.mantenimientoId?docs[i++]:null,visita:d.visitaId?docs[i++]:null,falla:d.fallaId?docs[i++]:null};}
-async function ocGuardar(id,d,esperada){exigirEscritura();if(d.fallaId||esperada?.fallaId)exigirAdmin();const campos=ocValidar(d),nuevo=id||'O-'+uid(),refs=ocReferencias(campos);
- await ecoTransaccion(['ordenesCompra/'+nuevo,...refs],([actual,...docs])=>{exigirEscritura();if(actual&&actual.estado!=='borrador')throw new Error('La orden ya no es un borrador y no se puede editar.');if(jsonEstable(ocContenido(actual))!==jsonEstable(ocContenido(esperada||null)))throw new Error('Otra persona cambió el borrador. Ábrelo de nuevo.');const referencias=ocRefs(campos,docs),validados=ocValidar(campos,referencias);if(campos.fallaId)exigirAdmin();return {writes:[...(campos.fallaId?[['fallas/'+campos.fallaId,{...referencias.falla,osIds:[...new Set([...(referencias.falla.osIds||[]),nuevo])]}]]:[]),['ordenesCompra/'+nuevo,{...(actual||{}),...validados,estado:'borrador',u:actual?.u||S.me,t:actual?.t||nowIso(),uAprob:null,tAprob:null,conformidad:null,motivoAnulacion:''}]]};});await listasAgregar({unidadCompra:campos.items.map(x=>x.unidad),...Object.fromEntries(['formaPago','plazoPago','plazoEntrega','lugarEntrega'].map(k=>[k,[campos.condiciones[k]]]))});return nuevo;
+async function ocGuardarContenido(id,d,esperada,fallaEsperada){exigirEscritura();if(d.fallaId||esperada?.fallaId)exigirAdmin();const campos=ocValidar(d),nuevo=id||'O-'+uid(),refs=ocReferencias(campos);
+ await ecoTransaccion(['ordenesCompra/'+nuevo,...refs],([actual,...docs])=>{exigirEscritura();if(actual&&actual.estado!=='borrador')throw new Error('La orden ya no es un borrador y no se puede editar.');if(jsonEstable(ocContenido(actual))!==jsonEstable(ocContenido(esperada||null)))throw new Error('Otra persona cambió el borrador. Ábrelo de nuevo.');if(actual&&(actual.fallaId||null)!==(campos.fallaId||null))throw new Error('El vínculo fallaId es inmutable.');const referencias=ocRefs(campos,docs),validados=ocValidar(campos,referencias);if(campos.fallaId)exigirAdmin();return {writes:[...(campos.fallaId?[['fallas/'+campos.fallaId,{...referencias.falla,osIds:[...new Set([...(referencias.falla.osIds||[]),nuevo])]}]]:[]),['ordenesCompra/'+nuevo,{...(actual||{}),...validados,estado:'borrador',u:actual?.u||S.me,t:actual?.t||nowIso(),uAprob:null,tAprob:null,conformidad:null,motivoAnulacion:''}]]};},{fallasEsperadas:campos.fallaId?{[campos.fallaId]:fallaEsperada}:undefined});await listasAgregar({unidadCompra:campos.items.map(x=>x.unidad),...Object.fromEntries(['formaPago','plazoPago','plazoEntrega','lugarEntrega'].map(k=>[k,[campos.condiciones[k]]]))});return nuevo;
 }
 function ocItemsLeer(){return [...document.querySelectorAll('#oc-items tbody tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-oc-item]')].map(el=>[el.dataset.ocItem,el.value])));}
 function ocItemsPintar(items){
@@ -3594,8 +3672,8 @@ document.addEventListener('input',e=>{if(e.target.dataset.ocBuscar!=null){const 
 
 function ocCalcularPantalla(){document.querySelectorAll('#oc-items tbody tr').forEach(tr=>{const out=tr.querySelector('.oc-subtotal');if(out)out.textContent=money((Number(tr.querySelector('[data-oc-item=cantidad]').value)||0)*(Number(tr.querySelector('[data-oc-item=precioUnit]').value)||0));});const out=$('#oc-totales');if(!out)return;try{const t=ocTotales(ocItemsLeer(),$('#ff-noAfectoIgv')?.value==='si');out.textContent=`Subtotal: ${money(t.subtotal)} · IGV: ${money(t.igv)} · Total: ${money(t.total)}`;}catch(e){out.textContent='Completa las cantidades y precios para calcular el total.';}}
 function ocClasePantalla(){const campo=$('#ff-mantenimientoId');if(campo)campo.closest('.fld').hidden=S.ocFormVisita||$('#ff-clase')?.value!=='OS';if(S.ocFormVisita||S.ocFormFalla){$('#ff-clase').disabled=true;}}
-function ocForm(id,semilla=null){exigirEscritura();const o=id?S.data.ordenesCompra?.[id]:semilla;if(o?.fallaId)exigirAdmin();if(id&&(!o||o.estado!=='borrador'))return toast('La orden aprobada ya no se puede editar.');const esperada=id?structuredClone(o):null;
- openForm({title:id?'Editar borrador':'Nueva orden de compra o servicio',wide:true,fields:[{k:'clase',l:'Clase',t:'select',opts:[['OC','Orden de compra (OC)'],['OS','Orden de servicio (OS)']],v:o?.clase||'OC'},{k:'fecha',l:'Fecha',t:'date',req:true,v:o?.fecha||today()},{k:'proveedorId',l:'Proveedor',t:'select',req:true,v:o?.proveedorId||'',opts:[['','Elige un proveedor'],...proveedores().filter(p=>p.activo!==false).map(p=>[p.id,p.nombre])]},{k:'areaId',l:'Área solicitante',t:'select',v:o?.areaId||'',opts:[['','Sin área'],...areas().map(a=>[a.id,a.nombre])]},{k:'noAfectoIgv',l:'No afecto a IGV',t:'select',opts:[['no','No: aplicar IGV 18 %'],['si','Sí: IGV 0']],v:o?.noAfectoIgv?'si':'no'},{k:'mantenimientoId',l:'Orden de trabajo enlazada (solo OS)',t:'select',v:o?.mantenimientoId||'',opts:[['','Sin orden enlazada'],...mants().filter(m=>!m._del).map(m=>[m.id,(m.descripcion||m.tipo||'Orden')+' · '+otNombre(m)])]},{k:'cotizacion',l:'N° de cotización',v:o?.cotizacion||''},...['formaPago','plazoPago','plazoEntrega','lugarEntrega'].map(k=>({k,l:{formaPago:'Forma de pago',plazoPago:'Plazo de pago',plazoEntrega:'Plazo de entrega',lugarEntrega:'Lugar de entrega'}[k],v:o?.condiciones?.[k]||'',datalist:k})),{k:'observaciones',l:'Observaciones',t:'textarea',full:true,v:o?.observaciones||''}],submit:async v=>{const d={...v,fallaId:o?.fallaId||null,visitaId:o?.visitaId||null,contratoId:o?.contratoId||null,anexo:o?.anexo||[],noAfectoIgv:v.noAfectoIgv==='si',items:ocItemsLeer(),condiciones:{formaPago:v.formaPago,plazoPago:v.plazoPago,plazoEntrega:v.plazoEntrega,lugarEntrega:v.lugarEntrega}};try{await ocGuardar(id,d,esperada);}catch(e){return {error:e.message};}toast('Borrador guardado.');}});
+function ocFormContenido(id,semilla=null){exigirEscritura();const o=id?S.data.ordenesCompra?.[id]:semilla;if(o?.fallaId)exigirAdmin();if(id&&(!o||o.estado!=='borrador'))return toast('La orden aprobada ya no se puede editar.');const esperada=id?structuredClone(o):null,fallaEsperada=o?.fallaId?n2Contenido(S.data.fallas[o.fallaId]):null;
+ openForm({title:id?'Editar borrador':'Nueva orden de compra o servicio',wide:true,fields:[{k:'clase',l:'Clase',t:'select',opts:[['OC','Orden de compra (OC)'],['OS','Orden de servicio (OS)']],v:o?.clase||'OC'},{k:'fecha',l:'Fecha',t:'date',req:true,v:o?.fecha||today()},{k:'proveedorId',l:'Proveedor',t:'select',req:true,v:o?.proveedorId||'',opts:[['','Elige un proveedor'],...proveedores().filter(p=>p.activo!==false).map(p=>[p.id,p.nombre])]},{k:'areaId',l:'Área solicitante',t:'select',v:o?.areaId||'',opts:[['','Sin área'],...areas().map(a=>[a.id,a.nombre])]},{k:'noAfectoIgv',l:'No afecto a IGV',t:'select',opts:[['no','No: aplicar IGV 18 %'],['si','Sí: IGV 0']],v:o?.noAfectoIgv?'si':'no'},{k:'mantenimientoId',l:'Orden de trabajo enlazada (solo OS)',t:'select',v:o?.mantenimientoId||'',opts:[['','Sin orden enlazada'],...mants().filter(m=>!m._del).map(m=>[m.id,(m.descripcion||m.tipo||'Orden')+' · '+otNombre(m)])]},{k:'cotizacion',l:'N° de cotización',v:o?.cotizacion||''},...['formaPago','plazoPago','plazoEntrega','lugarEntrega'].map(k=>({k,l:{formaPago:'Forma de pago',plazoPago:'Plazo de pago',plazoEntrega:'Plazo de entrega',lugarEntrega:'Lugar de entrega'}[k],v:o?.condiciones?.[k]||'',datalist:k})),{k:'observaciones',l:'Observaciones',t:'textarea',full:true,v:o?.observaciones||''}],submit:async v=>{const d={...v,fallaId:o?.fallaId||null,visitaId:o?.visitaId||null,contratoId:o?.contratoId||null,anexo:o?.anexo||[],noAfectoIgv:v.noAfectoIgv==='si',items:ocItemsLeer(),condiciones:{formaPago:v.formaPago,plazoPago:v.plazoPago,plazoEntrega:v.plazoEntrega,lugarEntrega:v.lugarEntrega}};try{await ocGuardar(id,d,esperada,fallaEsperada);}catch(e){return {error:e.message};}toast('Borrador guardado.');}});
  $('#modal').classList.add('xwide');S.ocFormVisita=!!o?.visitaId;S.ocFormFalla=!!o?.fallaId;ocItemsPintar(o?.items||[{descripcion:'',cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]);ocClasePantalla();ocPasosMontar(o);
 }
 function ocAprobarForm(id){exigirAdmin();const esperada=structuredClone(S.data.ordenesCompra?.[id]||null);if(!esperada||esperada.estado!=='borrador')return toast('Solo se puede aprobar un borrador.');openForm({title:'Aprobar orden',note:`${esc(esperada.clase)} · ${fmtD(esperada.fecha)} · ${money(esperada.total)}. Al aprobar se asigna el número y el contenido queda cerrado.`,fields:[],ok:'Aprobar',submit:async()=>{
@@ -3640,7 +3718,7 @@ Object.assign(ACT,{
 
 Object.assign(ACT,{
  ecoGastosExcel(){return ecoGastosExcel();},repoExcel(){return repoExcel();},presEditar(){presForm();},
- ocNueva(){ocForm();},ocEditar(id){ocForm(id);},ocAprobar(id){ocAprobarForm(id);},ocConformidad(id){ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
+ ocNueva(){ocForm();},ocEditar(id){return ocForm(id);},ocAprobar(id){ocAprobarForm(id);},ocConformidad(id){ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
  ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:ocDocumentoHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
  ocAgregarItem(){exigirEscritura();ocItemsPintar([...ocItemsLeer(),{descripcion:'',cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]);},
  ocQuitarItem(_,el){exigirEscritura();const L=ocItemsLeer();L.splice(Number(el.dataset.i),1);ocItemsPintar(L);}
@@ -3660,7 +3738,7 @@ const objetivoClaveOT=m=>m.equipoId?'equipo:'+m.equipoId:'bien:'+m.bienId;
 function objetivos(){return [...bienes().filter(b=>b.etapa!=='baja'&&!b._del).map(b=>({...b,clase:'bien'})),...equipos().filter(e=>!e._del).map(e=>({...e,clase:'equipo'}))];}
 function objetivoFoto(x){return {clase:x.clase||'bien',id:x.id,codigo:x.codigo||'',codCont:x.codCont||'',nombre:x.nombre||'',bienId:x.clase==='equipo'?x.bienId||null:x.id,ubicacion:x.clase==='equipo'?ubicEq(x):ubic(x)};}
 function objetivoFotoOT(m){if(m?.espacioId)return {clase:'espacio',id:m.espacioId,codigo:'',nombre:espacioNombre(m.espacioId),bienId:null,ubicacion:espacioNombre(m.espacioId)};const x=m?.equipoId?S.data.equipos[m.equipoId]:S.data.bienes[m?.bienId];return objetivoFoto({...x,id:m?.equipoId||m?.bienId,clase:m?.equipoId?'equipo':'bien'});}
-function otNombre(m){const t=objetivoFotoOT(m);return [t.codigo,t.nombre].filter(Boolean).join(' · ')||m?.id||'Sin referencia';}
+function otNombre(m){const f=S.data.fallas?.[m?.fallaId];if(f?.elementoTexto)return '[No registrado] '+f.elementoTexto+' · '+espacioNombre(m.espacioId||f.ubicacionEspacioId);const t=objetivoFotoOT(m);return [t.codigo,t.nombre].filter(Boolean).join(' · ')||m?.id||'Sin referencia';}
 function alcanceNormal(p){const a=p?.alcance||{};return {modo:a.modo||'tipo',sistemaId:a.sistemaId||null,tiposEquipo:a.tiposEquipo||[],incluir:a.incluir||[],excluir:a.excluir||[]};}
 function alcanceObjetivos(p){if(!p)return [];const a=alcanceNormal(p),O=objetivos(),M=new Map();
  for(const x of O)if(a.modo==='tipo'&&x.clase==='bien'&&tipoDeBien(x)===p.tipoBienId||a.modo==='sistema'&&x.clase==='equipo'&&x.sistemaId===a.sistemaId&&(!a.tiposEquipo.length||a.tiposEquipo.includes(x.tipoEq)))M.set(objetivoClave(x),x);
@@ -3981,8 +4059,364 @@ for(const a of ['cfGenerar','cfConfig','cfAprobar','cfImprimirBorrador','cfExcel
 RO_OK.push('cfVerVersion','cfImprimirVersion','cfExcelVersion','cfRecargar','cfPersonas','cfIrToma','cfIrDudas','cfIrConciliacion');
 document.addEventListener('change',e=>{const t=e.target,k={'cf-toma':'cfToma','cf-base':'cfBase','cf-area':'cfArea','cf-cr':'cfCR'}[t.id];if(k){S[k]=t.value;S.cfError='';if(k==='cfToma'){S.cfArea='';S.cfCR='';}render();}if(t.dataset.cfAlta){S.cfAltas=t.checked?[...new Set([...S.cfAltas,t.dataset.cfAlta])]:S.cfAltas.filter(id=>id!==t.dataset.cfAlta);S.cfError='';render();}});
 
+/* N2: todas las mutaciones del expediente son transacciones con un evento nuevo. */
+const N2_ETAPAS={registrada:'Registrada',evaluada:'Evaluada',en_atencion:'En atención',descartada:'Descartada',duplicada:'Duplicada'};
+const N2_CAMPOS={plazo:['plazo'],primera_respuesta:['primeraRespuesta'],medidas_inmediatas:['medidasInmediatas'],evidencia:['nEvidencias'],anulacion_evidencia:[],evaluacion:['evaluacion','prioridad','responsableId','costoEstimado','areaGastoId','respuestaHasta'],preparacion:['intervencionPreparada'],emision_ot:['estado','mantenimientoIds','mantenimientoId','uResp','tResp'],ot_adicional:['mantenimientoIds','mantenimientoId'],os:['osIds'],descarte:['estado','motivo','uResp','tResp'],duplicada:['estado','motivo','duplicadaDe','uResp','tResp'],ubicacion:['ubicacionEspacioId','ubicacionTexto'],responsable:['responsableId']};
+function n2Etapa(f){return f?.etapa||(f?.estado==='reportada'?'registrada':f?.estado==='aceptada'?'en_atencion':'descartada');}
+function n2Final(f){return ['descartada','duplicada'].includes(n2Etapa(f));}
+function n2PreparacionCoherente(f){const p=f.intervencionPreparada,e=f.evaluacion;return !p||p.ejecutor===e?.ejecutor&&(p.proveedorId||null)===(e?.proveedorId||null)&&(p.costoEstimado||0)===(f.costoEstimado||0);}
+function n2PendienteAutorizacion(f){return f?.evaluacion?.autorizacionRequerida===true;}
+const N2_SELLOS=new WeakSet();
+function n2Sello(){if(!DB)return nowIso();const sello=TS();N2_SELLOS.add(sello);return sello;}
+function n2Texto(v,min,max,nombre){if(typeof v!=='string'||v.trim().length<min||v.length>max)throw new Error(nombre+': escribe entre '+min+' y '+max+' caracteres.');return v.trim();}
+function n2Activo(d){return !!d&&!d._del&&d.activo!==false&&d.activa!==false&&!d.unidaCon;}
+function n2Contenido(f){if(!f)return null;const d=structuredClone(f);delete d._m;delete d.id;return d;}
+function n2Tipos(v){
+ if(!v||typeof v!=='object')return v;if(N2_SELLOS.has(v))return v;if(Array.isArray(v))return v.map(n2Tipos);
+ if(Object.getPrototypeOf(v)!==Object.prototype&&Object.getPrototypeOf(v)!==null)return v;
+ if(DB&&Object.keys(v).length===2&&Number.isInteger(v.seconds)&&Number.isInteger(v.nanoseconds))return new firebase.firestore.Timestamp(v.seconds,v.nanoseconds);
+ return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,n2Tipos(x)]));
+}
+function n2Tamano(d){if(new TextEncoder().encode(JSON.stringify(d)).length>900*1024)throw new Error('el expediente alcanzó el tamaño máximo; avisa al administrador');}
+async function n2Operacion(nombre,fn){try{return await fn();}catch(e){if(e._n2Registrado)throw e;console.error('Incidencias · '+nombre,e);const error=new Error(/^Motivo:/.test(e.message)?e.message:'Motivo: '+(e.message||String(e)));error._n2Registrado=true;throw error;}}
+function fallaPermiteIntervencion(f){
+ if(!f||f._del)throw new Error('La incidencia ya no existe.');
+ if(n2PendienteAutorizacion(f))throw new Error('la incidencia requiere autorización; se registra en la fase siguiente');
+ if(f.clase&&f.clase!=='incidencia')throw new Error('Esta clase de expediente no se tramita en N2.');
+ if(f.estado==='aceptada'&&n2Etapa(f)!=='en_atencion')throw new Error('Estado y etapa incoherentes.');
+ if(f.estado!=='aceptada'&&!(n2Etapa(f)==='evaluada'&&f.evaluacion?.procede===true))throw new Error('Primero evalúa la incidencia y confirma que procede.');return true;
+}
+function n2Ubicacion(f,D=S.data){
+ if(Object.hasOwn(f,'ubicacionEspacioId')||Object.hasOwn(f,'ubicacionTexto'))return {ubicacionEspacioId:f.ubicacionEspacioId||null,ubicacionTexto:f.ubicacionTexto||null};
+ const ids=fallaObjetivos(f),b=D.bienes?.[ids[0]]||D.equipos?.[ids[0]];
+ const id=f.espacioId||b?.espacioId||Object.entries(D.espacios||{}).find(([,x])=>n2Activo(x)&&x.nivel==='ambiente'&&x.plano&&x.ambId&&x.plano+'/'+x.ambId===b?.amb)?.[0]||null;
+ return {ubicacionEspacioId:id,ubicacionTexto:!id&&(b?.ambiente||b?.ubicacion)?[b.sede,b.piso,b.ambiente||b.ubicacion].filter(Boolean).join(' · '):null};
+}
+function n2UbicacionValida(f,docs){
+ const id=f.ubicacionEspacioId||null,texto=f.ubicacionTexto||null,e=id?docs['espacios/'+id]:null;
+ if(id&&!n2Activo(e))throw new Error('Elige un espacio activo para la ubicación.');
+ if(!id&&!texto)throw new Error('Identifica la ubicación, al menos con una descripción.');
+ if(texto)n2Texto(texto,1,200,'Ubicación descriptiva');if(e?.nivel!=='ambiente'&&!texto)throw new Error('La ubicación necesita una descripción si el espacio no es un ambiente.');
+}
+function n2Refs(f,extra={}){
+ const d={...f,...extra},paths=new Set(),add=(c,id)=>{if(id)paths.add(c+'/'+id);};
+ for(const id of fallaObjetivos(d)){add('bienes',id);add('equipos',id);add('tiposBien',S.data.bienes?.[id]?.tipoBienId);}
+ add('espacios',d.espacioId);add('espacios',d.ubicacionEspacioId);add('personas',d.responsableId);add('areas',d.areaGastoId);
+ for(const x of [d.evaluacion,d.intervencionPreparada])if(x){add('proveedores',x.proveedorId);add('personas',x.personaId);if(x.contratoId){add('contratos',x.contratoId);for(const pid of S.data.contratos?.[x.contratoId]?.planIds||[]){add('planesPreventivos',pid);const p=S.data.planesPreventivos?.[pid];add('tiposBien',p?.tipoBienId);}}}
+ if(d.evaluacion?.cobertura==='contrato'){add('config','agrupadores');add('config','gruposBienes');for(const id of Object.keys(S.data.tiposBien||{}))add('tiposBien',id);}if(d.duplicadaDe)add('fallas',d.duplicadaDe);return [...paths];
+}
+// Las acciones de evidencia/tiempos no necesitan releer referencias que no modifican.
+function n2RefsAccion(f,datos,accion){
+ if(['evaluacion','preparacion','emision_ot','ot_adicional'].includes(accion))return n2Refs(f,datos);
+ if(accion==='ubicacion')return datos.ubicacionEspacioId?['espacios/'+datos.ubicacionEspacioId]:[];
+ if(accion==='responsable')return datos.responsableId?['personas/'+datos.responsableId]:[];
+ if(accion==='duplicada')return datos.duplicadaDe?['fallas/'+datos.duplicadaDe]:[];
+ return [];
+}
+function n2ObjetivosValidos(f,docs){
+ const ids=fallaObjetivos(f),x=f.elementoTexto||null;
+ if([!!ids.length,!!f.espacioId,!!x].filter(Boolean).length!==1)throw new Error('Elige un único modo de objetivo.');
+ if(ids.length){if(new Set(ids).size!==ids.length)throw new Error('No se permiten objetivos duplicados.');if(ids.length>50)throw new Error('Elige entre 1 y 50 bienes o equipos.');for(const id of ids){const b=docs['bienes/'+id]||docs['equipos/'+id];if(typeof id!=='string'||!b||b._del||b.etapa==='baja')throw new Error('Un objetivo ya no existe o está de baja: '+id);}}
+ if(f.espacioId&&!n2Activo(docs['espacios/'+f.espacioId]))throw new Error('El objetivo debe ser un espacio activo.');if(x)n2Texto(x,1,200,'Elemento no registrado');
+}
+function n2ReferenciasValidas(f,docs){
+ if(f.responsableId&&!n2Activo(docs['personas/'+f.responsableId]))throw new Error('Elige una persona activa, no unida.');if(f.areaGastoId&&!n2Activo(docs['areas/'+f.areaGastoId]))throw new Error('Elige un área de gasto activa.');
+ for(const x of [f.evaluacion,f.intervencionPreparada])if(x){if(x.proveedorId&&!n2Activo(docs['proveedores/'+x.proveedorId]))throw new Error('Elige un proveedor activo.');if(x.personaId&&!n2Activo(docs['personas/'+x.personaId]))throw new Error('Elige una persona activa, no unida.');}
+}
+function n2CoberturaValida(f,docs){
+ const e=f.evaluacion;if(!e||e.cobertura!=='contrato')return;
+ const c=docs['contratos/'+e.contratoId];if(!n2Activo(c)||c.proveedorId!==e.proveedorId||!e3FechaValida(c.vigenciaDesde)||!e3FechaValida(c.vigenciaHasta)||c.vigenciaDesde>today()||c.vigenciaHasta<today())throw new Error('El contrato debe estar activo, vigente en Lima y ser del mismo proveedor.');
+ const vigentePantalla=S.data.contratos?.[e.contratoId];if(jsonEstable(c.planIds||[])!==jsonEstable(vigentePantalla?.planIds||[]))throw new Error('Los planes del contrato cambiaron. Reabre el expediente.');
+ const tipos=Object.entries(docs).filter(([p,t])=>p.startsWith('tiposBien/')&&t&&!t._del).map(([p,t])=>({...t,id:p.split('/')[1]})).sort((a,b)=>(a.activo===false)-(b.activo===false)||String(a.nombre).localeCompare(String(b.nombre),'es'));const porAgrupador=new Map();for(const t of tipos)if(t.activo!==false)for(const a of t.agrupadores||[])if(!porAgrupador.has(a))porAgrupador.set(a,t.id);
+ const tipoActual=(x,id)=>{if(x.tipoBienId&&docs['tiposBien/'+x.tipoBienId]&&!docs['tiposBien/'+x.tipoBienId]._del)return x.tipoBienId;const grupo=grupoId({...x,id},docs['config/gruposBienes']||{}),agr=(docs['config/agrupadores']||{}).porGrupo?.[grupo]||agrupadorPropuesto(x.nombre);return porAgrupador.get(agr)||null;};
+ const objetivos=fallaObjetivos(f);if(!objetivos.length)throw new Error('No se puede demostrar cobertura contractual del espacio o elemento mediante los planes citados.');
+ for(const id of objetivos){const b=docs['bienes/'+id],eq=b?null:docs['equipos/'+id],x=b||eq,clase=b?'bien':'equipo';
+  const cubierto=(c.planIds||[]).some(pid=>{const p=docs['planesPreventivos/'+pid];if(!p||p._del)return false;const a=alcanceNormal(p),en=l=>(l||[]).some(r=>r.id===id&&r.clase===clase);
+   if(en(a.excluir))return false;if(en(a.incluir))return true;
+   if(a.modo==='sistema')return clase==='equipo'&&x.sistemaId===a.sistemaId&&(!a.tiposEquipo.length||a.tiposEquipo.includes(x.tipoEq));
+   if(a.modo==='tipo'&&clase==='bien'){const tipo=docs['tiposBien/'+p.tipoBienId];return !!tipo&&!tipo._del&&tipoActual(x,id)===p.tipoBienId;}return false;});
+  if(!cubierto)throw new Error('El contrato no cubre todos los objetivos mediante sus planes. Verifica el tipo, sistema o lista: '+id);
+ }
+}
+function n2Diferencias(a,b){const keys=new Set([...Object.keys(a),...Object.keys(b)]),prev={},despues={};for(const k of keys){if(['nEventos','_m','etapa','id'].includes(k))continue;if(Object.hasOwn(a,k)!==Object.hasOwn(b,k)||jsonEstable(a[k]??null)!==jsonEstable(b[k]??null)){prev[k]=a[k]??null;despues[k]=b[k]??null;}}
+ if(n2Etapa(a)!==n2Etapa(b)){prev.etapa=n2Etapa(a);despues.etapa=n2Etapa(b);}return {prev,despues};}
+function n2ValidarAccion(a,b,accion,docs){
+ if(a.clase&&a.clase!=='incidencia')throw new Error('Esta clase no se tramita en N2.');
+ const destino={evaluacion:'evaluada',emision_ot:'en_atencion',descarte:'descartada',duplicada:'duplicada'}[accion]||n2Etapa(a);if(n2Etapa(b)!==destino)throw new Error('Transición de etapa no permitida para la acción.');
+ const campos=Object.keys(n2Diferencias(a,b).despues).filter(k=>k!=='etapa'),permitidos=N2_CAMPOS[accion];if(!permitidos||campos.some(k=>!permitidos.includes(k)))throw new Error('La acción no corresponde a los campos modificados.');
+ const comunes=['plazo','primera_respuesta','medidas_inmediatas','evidencia'];if(!comunes.includes(accion))exigirAdmin();else exigirEscritura();
+ if(n2Final(a)&&!['evidencia','anulacion_evidencia'].includes(accion))throw new Error('La etapa final no admite esta modificación.');
+ if(b.estado!==({registrada:'reportada',evaluada:'reportada',en_atencion:'aceptada',descartada:'descartada',duplicada:'descartada'}[n2Etapa(b)]))throw new Error('Estado y etapa incoherentes.');
+ if(accion==='plazo'&&!e3FechaValida(b.plazo))throw new Error('Indica un plazo de solución válido.');
+ if(['primera_respuesta','medidas_inmediatas'].includes(accion)){const c=accion==='primera_respuesta'?'primeraRespuesta':'medidasInmediatas';if(a[c])throw new Error('Ese dato ya fue registrado y es inmutable.');n2Texto(b[c]?.texto,1,1000,'Texto');}
+ if(['evaluacion','preparacion','emision_ot'].includes(accion)){
+  if(!['registrada','evaluada'].includes(n2Etapa(a))||accion!=='evaluacion'&&n2Etapa(a)!=='evaluada')throw new Error('Reabre el expediente: la etapa cambió.');
+  const e=b.evaluacion;if(!e)throw new Error('Primero registra una evaluación.');n2Texto(e.diagnostico,1,1000,'Diagnóstico');if(typeof e.procede!=='boolean'||!['interno','proveedor'].includes(e.ejecutor)||!['contrato','fuera_contrato','sin_contrato'].includes(e.cobertura)||!['vigente','no_aplica'].includes(e.garantia))throw new Error('Completa los cuatro datos de evaluación.');
+  if(e.ejecutor==='proveedor'&&!e.proveedorId)throw new Error('Elige el proveedor de la evaluación.');if(!Number.isFinite(b.costoEstimado??0)||(b.costoEstimado??0)<0)throw new Error('El costo estimado debe ser mayor o igual a cero.');
+  if(typeof e.autorizacionRequerida!=='boolean'||!Array.isArray(e.motivos)||e.motivos.some(m=>!['gasto','impacto','fuera_alcance','seguridad'].includes(m))||e.autorizacionRequerida&&!e.motivos.length)throw new Error('Indica los motivos de la autorización requerida.');
+  const forzada=e.ejecutor==='proveedor'&&e.cobertura!=='contrato'||e.ejecutor==='interno'&&(b.costoEstimado||0)>0;if(forzada&&(!e.autorizacionRequerida||!e.motivos.includes('gasto')))throw new Error('Esta evaluación requiere autorización por gasto.');
+  if(n2PendienteAutorizacion(a)&&!e.autorizacionRequerida)throw new Error('La autorización requerida no puede quitarse en N2.');
+  if(b.prioridad==='critica'&&(!b.medidasInmediatas||!e3FechaValida(b.plazo)))throw new Error('Una crítica exige medidas inmediatas y plazo antes de evaluar.');
+  if(b.respuestaHasta&&!e3FechaValida(b.respuestaHasta))throw new Error('Indica una fecha válida para la primera respuesta.');if((e.notaGarantia||'').length>500)throw new Error('La nota de garantía admite hasta 500 caracteres.');n2CoberturaValida(b,docs);
+  if(accion!=='evaluacion'&&!e.procede)throw new Error('La evaluación no procede: solo permite descartar o marcar duplicada.');
+ }
+ if(accion==='emision_ot'&&b.intervencionPreparada&&!n2PreparacionCoherente(b))throw new Error('La preparación cambió respecto de la evaluación. Vuelve a preparar la intervención.');
+ if(accion==='preparacion'){const p=b.intervencionPreparada;if(p.costoEstimado!==(b.costoEstimado||0))throw new Error('El costo preparado cambió: reevalúa antes de preparar.');if(!e3FechaValida(p?.fechaProg))throw new Error('Indica una fecha programada válida.');n2Texto(p.descripcion,1,1000,'Trabajo preparado');if(p.ejecutor!==b.evaluacion.ejecutor||p.proveedorId!==(b.evaluacion.proveedorId||null))throw new Error('El ejecutor preparado debe coincidir con la evaluación. Reevalúa si cambió.');if(!Number.isFinite(p.costoEstimado)||p.costoEstimado<0)throw new Error('Revisa el costo estimado.');}
+ if(['emision_ot','ot_adicional','os'].includes(accion))fallaPermiteIntervencion(a);
+ if(['ot_adicional','os'].includes(accion)&&a.estado!=='aceptada')throw new Error('La incidencia debe estar en atención.');
+ if(['descarte','duplicada'].includes(accion)){if(n2Etapa(a)!=='evaluada'||a.evaluacion?.procede!==false)throw new Error('Primero evalúa y registra que no procede.');n2Texto(b.motivo,1,1000,'Motivo');if(accion==='duplicada'&&(!b.duplicadaDe||b.duplicadaDe===docs.__fid||!docs['fallas/'+b.duplicadaDe]))throw new Error('Elige otra incidencia existente.');}
+ if(accion==='ubicacion'||accion==='emision_ot')n2UbicacionValida({...b,...(!Object.hasOwn(b,'ubicacionEspacioId')&&b.espacioId?{ubicacionEspacioId:b.espacioId}: {})},docs);
+ if(['evaluacion','emision_ot'].includes(accion))n2ReferenciasValidas({...b,intervencionPreparada:null},docs);
+ if(accion==='preparacion')n2ReferenciasValidas({intervencionPreparada:b.intervencionPreparada},docs);if(accion==='responsable'){if(typeof b.responsableId!=='string'||!b.responsableId)throw new Error('Elige una persona activa para el expediente.');n2ReferenciasValidas({responsableId:b.responsableId},docs);}n2Tamano(b);
+}
+async function n2GuardarAccion(fid,accion,datos,esperada,op={}){return n2Operacion(accion,async()=>{
+ exigirEscritura();const base=n2Contenido(esperada||S.data.fallas?.[fid]);if(!base)throw new Error('La incidencia ya no existe.');
+ if(!Number.isSafeInteger(base.nEventos??0)||(base.nEventos??0)<0)throw new Error('El contador de eventos no es válido.');
+ const n=(base.nEventos||0)+1,ep=`fallas/${fid}/eventos/EVT-${n}`,refs=[...new Set([...(op.refs||[]),...n2RefsAccion(base,datos,accion)])],paths=['fallas/'+fid,ep,...refs];
+ const resultado=await transaccionCR(paths,([a,evento,...valores])=>{
+  exigirEscritura();if(['emision_ot','ot_adicional','os'].includes(accion))fallaPermiteIntervencion(a);if(!a||jsonEstable(n2Contenido(a))!==jsonEstable(base))throw new Error('La incidencia cambió. Reabre el expediente.');if(evento)throw new Error('El siguiente evento ya existe. Reabre el expediente.');
+  const docs=Object.fromEntries(refs.map((p,i)=>[p,valores[i]]));docs.__fid=fid;
+  const r=op.construir?op.construir(a,docs):{datos},b={...a,...r.datos,etapa:r.datos?.etapa||n2Etapa(a),nEventos:n};
+  n2ValidarAccion(a,b,accion,docs);const cambios=accion==='anulacion_evidencia'?r.cambios:n2Diferencias(a,b);
+  if(!Object.keys(cambios.despues).length&&!['anulacion_evidencia'].includes(accion))throw new Error('No hay cambios que registrar.');
+  const ev={accion,detalle:op.detalle||accion.replaceAll('_',' '),u:S.me,t:n2Sello(),...cambios,...(r.atributos||op.atributos||{})};
+  return {writes:[...(r.writes||[]).map(([p,d])=>[p,n2Tipos(d)]),['fallas/'+fid,n2Tipos(b)],[ep,n2Tipos(ev)]],value:{nEventos:n,...(r.value||{})}};
+ });
+ if(DB){S.data.fallas[fid]=await leerCR('fallas/'+fid);await coleccionCR(`fallas/${fid}/eventos`);if(['evidencia','anulacion_evidencia'].includes(accion))await coleccionCR(`fallas/${fid}/evidencias`);render();}return resultado;
+ });}
+function n2Bool(v,nombre){if(v===true||v==='si')return true;if(v===false||v==='no')return false;throw new Error('Elige sí o no en '+nombre+'.');}
+async function fallaRegistrarGuardar(fid,d){return n2Operacion('registro',async()=>{
+ exigirEscritura();const f={...d};if(!fid||fid.includes('/'))throw new Error('El identificador no es válido.');
+ if(f.clase!=='incidencia'||f.etapa!=='registrada'||f.estado!=='reportada'||f.nEventos!==1||f.nEvidencias!==0||f.u!==S.me)throw new Error('Los datos de registro no son válidos.');
+ n2Texto(f.texto,1,500,'Descripción');if(!Object.hasOwn(FALLA_PRI,f.prioridad)||!e3FechaValida(f.plazo)||f.respuestaHasta&&!e3FechaValida(f.respuestaHasta))throw new Error('Revisa la prioridad y las fechas.');
+ n2Tamano(f);const refs=n2Refs(f),ep=`fallas/${fid}/eventos/EVT-1`;
+ await transaccionCR(['fallas/'+fid,ep,...refs],([actual,evento,...valores])=>{exigirEscritura();if(actual||evento)throw new Error('Ese registro ya existe. Reabre la lista.');const docs=Object.fromEntries(refs.map((p,i)=>[p,valores[i]]));n2ObjetivosValidos(f,docs);n2UbicacionValida(f,docs);return {writes:[['fallas/'+fid,n2Tipos(f)],[ep,{accion:'registro',detalle:'Incidencia registrada',u:S.me,t:n2Sello()}]]};});
+ if(DB){S.data.fallas[fid]=await leerCR('fallas/'+fid);await coleccionCR(`fallas/${fid}/eventos`);}return fid;
+ });}
+async function fallaEvaluarGuardar(fid,v,esperada){return n2Operacion('evaluación',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f)throw new Error('La incidencia no existe.');const anterior=f.evaluacion||{},valor=k=>v[k]===undefined?anterior[k]:v[k];
+ const costoEstimado=Number(v.costoEstimado===undefined?f.costoEstimado||0:v.costoEstimado||0),ejecutor=valor('ejecutor'),cobertura=valor('cobertura');
+ const forzada=ejecutor==='proveedor'&&cobertura!=='contrato'||ejecutor==='interno'&&costoEstimado>0;
+ const solicitada=valor('autorizacionRequerida')===undefined?false:n2Bool(valor('autorizacionRequerida'),'autorización requerida'),autorizacionRequerida=forzada||solicitada;
+ const motivos=[...new Set([...(v.motivos===undefined?anterior.motivos||[]:v.motivos),...(forzada?['gasto']:[])])];
+ const e={diagnostico:n2Texto(valor('diagnostico'),1,1000,'Diagnóstico'),procede:n2Bool(valor('procede'),'procede'),ejecutor,proveedorId:valor('proveedorId')||null,cobertura,contratoId:cobertura==='contrato'?valor('contratoId')||null:null,garantia:valor('garantia'),notaGarantia:valor('notaGarantia')||'',autorizacionRequerida,motivos,u:S.me,t:n2Sello()};
+ const campos={evaluacion:e,etapa:'evaluada',prioridad:v.prioridad||f.prioridad||'media',responsableId:v.responsableId===undefined?f.responsableId||null:v.responsableId||null,costoEstimado,areaGastoId:v.areaGastoId===undefined?f.areaGastoId||null:v.areaGastoId||null,respuestaHasta:v.respuestaHasta===undefined?f.respuestaHasta||null:v.respuestaHasta||null};
+ if(!Object.hasOwn(FALLA_PRI,campos.prioridad))throw new Error('Elige una prioridad válida.');return n2GuardarAccion(fid,'evaluacion',campos,f,{detalle:'Evaluación registrada'});
+ });}
+async function fallaPrepararGuardar(fid,v,esperada){return n2Operacion('preparación',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f?.evaluacion)throw new Error('Primero evalúa la incidencia.');
+ const p={fechaProg:v.fechaProg,descripcion:n2Texto(v.descripcion,1,1000,'Trabajo preparado'),ejecutor:v.ejecutor||f.evaluacion.ejecutor,proveedorId:v.proveedorId===undefined?f.evaluacion.proveedorId||null:v.proveedorId||null,personaId:v.personaId||null,tecnico:String(v.tecnico||'').trim(),costoEstimado:Number(v.costoEstimado??f.costoEstimado??0),u:S.me,t:n2Sello()};
+ return n2GuardarAccion(fid,'preparacion',{intervencionPreparada:p},f,{detalle:'Intervención preparada, sin emitir OT ni OS'});
+ });}
+async function fallaPrimeraRespuestaGuardar(fid,texto,esperada){return n2Operacion('primera respuesta',()=>n2GuardarAccion(fid,'primera_respuesta',{primeraRespuesta:{texto:n2Texto(texto,1,1000,'Primera respuesta'),u:S.me,t:n2Sello()}},esperada,{detalle:'Primera respuesta registrada'}));}
+async function fallaMedidasGuardar(fid,texto,esperada){return n2Operacion('medidas inmediatas',()=>n2GuardarAccion(fid,'medidas_inmediatas',{medidasInmediatas:{texto:n2Texto(texto,1,1000,'Medidas inmediatas'),u:S.me,t:n2Sello()}},esperada,{detalle:'Medidas inmediatas registradas, sin OT, OS ni gasto'}));}
+async function fallaPlazoGuardar(fid,plazo,esperada){return n2GuardarAccion(fid,'plazo',{plazo},esperada,{detalle:'Plazo de solución actualizado'});}
+async function fallaUbicacionGuardar(fid,v,esperada){return n2GuardarAccion(fid,'ubicacion',{ubicacionEspacioId:v.ubicacionEspacioId||null,ubicacionTexto:v.ubicacionTexto?.trim()||null},esperada,{detalle:'Ubicación precisada'});}
+async function fallaResponsableGuardar(fid,responsableId,esperada){return n2GuardarAccion(fid,'responsable',{responsableId},esperada,{detalle:'Responsable del expediente actualizado'});}
+async function fallaDescartarGuardar(fid,v,esperada){return n2Operacion('resolver incidencia',()=>{const duplicada=!!v.duplicadaDe;return n2GuardarAccion(fid,duplicada?'duplicada':'descarte',{estado:'descartada',etapa:duplicada?'duplicada':'descartada',motivo:n2Texto(v.motivo,1,1000,'Motivo'),uResp:S.me,tResp:nowIso(),...(duplicada?{duplicadaDe:v.duplicadaDe}:{})},esperada,{detalle:duplicada?'Incidencia marcada como duplicada':'Incidencia descartada'});});}
+async function fallaEvidenciaGuardar(fid,v,esperada){return n2Operacion('evidencia',async()=>{
+ exigirEscritura();const f=n2Contenido(esperada||S.data.fallas?.[fid]),n=(f?.nEvidencias||0)+1;if(!f||!Number.isSafeInteger(n)||n>100)throw new Error('Se alcanzó el máximo de 100 evidencias.');
+ if(!['documento','acta','correo','informe','foto','otro'].includes(v.tipo))throw new Error('Elige el tipo de evidencia.');
+ const d={tipo:v.tipo,numero:v.numero?.trim()||null,fecha:v.fecha||null,enlace:v.enlace?.trim()||null,descripcion:n2Texto(v.descripcion,1,500,'Descripción de la evidencia'),u:S.me,t:n2Sello(),anulada:false};
+ if(d.numero)n2Texto(d.numero,1,100,'Número');if(d.fecha&&!e3FechaValida(d.fecha))throw new Error('La fecha del documento no es válida.');if(d.enlace){if(d.enlace.length>500||!/^https:\/\/[^\s]+$/.test(d.enlace))throw new Error('El enlace debe ser https://, sin espacios y de hasta 500 caracteres.');try{if(new URL(d.enlace).protocol!=='https:')throw new Error();}catch(e){throw new Error('El enlace https:// no es válido.');}}
+ const eid='EV-'+n,p=`fallas/${fid}/evidencias/${eid}`;
+ return n2GuardarAccion(fid,'evidencia',{nEvidencias:n},f,{refs:[p],detalle:'Referencia documental agregada',construir:(a,docs)=>{if(docs[p])throw new Error('La siguiente evidencia ya existe. Reabre el expediente.');return {datos:{nEvidencias:n},writes:[[p,d]],atributos:{evidenciaId:eid},value:{evidenciaId:eid}};}});
+ });}
+async function fallaAnularEvidenciaGuardar(fid,eid,motivo,esperada,evidenciaEsperada){return n2Operacion('anulación de evidencia',async()=>{
+ exigirAdmin();const p=`fallas/${fid}/evidencias/${eid}`,texto=n2Texto(motivo,1,500,'Motivo de anulación');
+ return n2GuardarAccion(fid,'anulacion_evidencia',{},esperada,{refs:[p],detalle:'Referencia documental anulada; original conservado',construir:(a,docs)=>{const d=docs[p];if(!d||d.anulada)throw new Error('La evidencia ya está anulada o no existe.');if(evidenciaEsperada&&jsonEstable(d)!==jsonEstable(n2Contenido(evidenciaEsperada)))throw new Error('La evidencia cambió. Reabre el expediente.');return {datos:{},writes:[[p,{...d,anulada:true,motivoAnulacion:texto,uAnul:S.me,tAnul:n2Sello()}]],atributos:{evidenciaId:eid},cambios:{prev:{anulada:false},despues:{anulada:true,motivoAnulacion:texto}}};}});
+ });}
+function n2OTIds(fid,f){const ids=fallaOTIds(f);if(!ids.length&&S.data.mantenimientos?.['OT-'+fid]?.fallaId===fid)ids.push('OT-'+fid);return ids;}
+function n2EjecutorRefs(v){const [tipo,id]=String(v.ejecutor||'otro').split(':');return tipo==='persona'?['personas/'+id]:tipo==='proveedor'?['proveedores/'+id]:v.personaId?['personas/'+v.personaId]:v.proveedorId&&v.ejecutor==='proveedor'?['proveedores/'+v.proveedorId]:[];}
+function n2EjecutorOT(v,docs,e){const [tipo,id]=String(v.ejecutor||'otro').split(':'),proveedorId=tipo==='proveedor'?(id||v.proveedorId):null,personaId=tipo==='persona'?id:v.personaId||null,modo=proveedorId?'proveedor':'interno';
+ if(e&&(modo!==e.ejecutor||modo==='proveedor'&&proveedorId!==e.proveedorId))throw new Error('El ejecutor debe coincidir con la evaluación; reevalúa si cambió.');
+ const d=proveedorId?docs['proveedores/'+proveedorId]:personaId?docs['personas/'+personaId]:null;if((proveedorId||personaId)&&!n2Activo(d))throw new Error('El ejecutor dejó de estar activo.');return {proveedorId,personaId,tecnico:d?.nombre||String(v.tecnico||'').trim()};}
+async function fallaAceptarGuardar(fid,v,esperada){return n2Operacion('emitir OT',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);fallaPermiteIntervencion(f);if(n2Etapa(f)!=='evaluada')throw new Error('La incidencia ya fue aceptada o su etapa no permite emitir. Primero evalúa la incidencia.');
+ if(!e3FechaValida(v.fechaProg))throw new Error('Indica una fecha programada válida.');if(!f.ubicacionEspacioId&&!f.espacioId)throw new Error('Identifica al menos un espacio de ubicación antes de emitir OT.');const descripcion=n2Texto(v.descripcion,1,1000,'Trabajo a realizar'),objetivos=fallaObjetivos(f),espacio=f.espacioId||f.elementoTexto&&f.ubicacionEspacioId;
+ if(f.elementoTexto&&!espacio)throw new Error('El elemento no registrado necesita al menos un espacio para emitir OT.');
+ const cantidad=espacio?1:objetivos.length;if(cantidad<1||cantidad>50)throw new Error('La emisión admite entre 1 y 50 OT.');const ids=Array.from({length:cantidad},(_,i)=>`OT-${fid}-${i+1}`),refs=[...ids.map(x=>'mantenimientos/'+x),'mantenimientos/OT-'+fid,...n2EjecutorRefs(v)];
+ return n2GuardarAccion(fid,'emision_ot',{},f,{refs,detalle:'Órdenes correctivas emitidas',construir:(a,docs)=>{
+  fallaPermiteIntervencion(a);n2ObjetivosValidos(a,docs);if(n2OTIds(fid,a).length||docs['mantenimientos/OT-'+fid]||ids.some(x=>docs['mantenimientos/'+x]))throw new Error('Ya existe una OT de esta incidencia.');if((a.osIds||[]).length)throw new Error('La incidencia ya tiene una OS.');
+  if(espacio&&!n2Activo(docs['espacios/'+espacio]))throw new Error('El espacio dejó de estar activo.');const ejecutor=n2EjecutorOT(v,docs,a.evaluacion);
+  const writes=ids.map((id,i)=>{const oid=objetivos[i],b=docs['bienes/'+oid],eq=docs['equipos/'+oid];return ['mantenimientos/'+id,{bienId:espacio?null:b?oid:eq?.bienId||null,equipoId:espacio?null:b?null:oid,...(espacio?{espacioId:espacio}:{}),tipo:'Correctivo',fechaProg:v.fechaProg,descripcion:(a.elementoTexto?'[No registrado] '+a.elementoTexto+' · ':'')+descripcion,...ejecutor,estado:'programado',fallaId:fid,creado:nowIso(),u:S.me}];});
+  return {datos:{estado:'aceptada',etapa:'en_atencion',mantenimientoIds:ids,mantenimientoId:ids[0],uResp:S.me,tResp:nowIso()},writes,atributos:{refId:ids},value:{mantenimientoIds:ids}};
+ }});
+ });}
+async function fallaOTAdicional(fid,v,esperada){return n2Operacion('otra OT',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);fallaPermiteIntervencion(f);if(f.estado!=='aceptada')throw new Error('Primero emite la intervención inicial.');if(!e3FechaValida(v.fechaProg))throw new Error('Indica una fecha programada válida.');const descripcion=n2Texto(v.descripcion,1,1000,'Trabajo a realizar'),anteriores=n2OTIds(fid,f);if(anteriores.length>=50)throw new Error('La incidencia ya tiene 50 OT.');
+ const n=1+Math.max(0,...anteriores.map(k=>k.startsWith('OT-'+fid+'-')?Number(k.slice(('OT-'+fid+'-').length))||0:0)),id=`OT-${fid}-${n}`,espacio=f.espacioId||f.elementoTexto&&f.ubicacionEspacioId,objetivos=fallaObjetivos(f);if(!espacio&&!objetivos.includes(v.objetivo))throw new Error('Elige un objetivo de la incidencia.');
+ const refs=['mantenimientos/'+id,'mantenimientos/OT-'+fid,...n2EjecutorRefs(v)];
+ return n2GuardarAccion(fid,'ot_adicional',{},f,{refs,detalle:'Otra orden correctiva agregada',construir:(a,docs)=>{fallaPermiteIntervencion(a);if(docs['mantenimientos/'+id])throw new Error('Esa OT ya existe. Reabre el expediente.');n2ObjetivosValidos(a,docs);if(espacio&&!n2Activo(docs['espacios/'+espacio]))throw new Error('El espacio dejó de estar activo.');const b=docs['bienes/'+v.objetivo],eq=docs['equipos/'+v.objetivo],ejecutor=n2EjecutorOT(v,docs,a.evaluacion);
+  return {datos:{mantenimientoIds:[...anteriores,id],mantenimientoId:a.mantenimientoId||anteriores[0]||id},writes:[['mantenimientos/'+id,{bienId:espacio?null:b?v.objetivo:eq?.bienId||null,equipoId:espacio?null:b?null:v.objetivo,...(espacio?{espacioId:espacio}:{}),fallaId:fid,tipo:'Correctivo',estado:'programado',fechaProg:v.fechaProg,descripcion:(a.elementoTexto?'[No registrado] '+a.elementoTexto+' · ':'')+descripcion,...ejecutor,u:S.me,creado:nowIso()}]],atributos:{refId:id},value:{mantenimientoId:id}};}});
+ });}
+
+/* E5 y OT conservan su transacción; solo las referencias de falla agregan guardas. */
+async function n2IntervencionVerificar(fid){return n2Operacion('verificar intervención',async()=>{
+ exigirAdmin();const f=await transaccionCR(['fallas/'+fid],([actual])=>{exigirAdmin();fallaPermiteIntervencion(actual);return {writes:[],value:actual};});S.data.fallas[fid]=f;return f;
+ });}
+async function n2EcoTransaccion(paths,fn,op={}){
+ const fids=new Set(paths.filter(p=>/^fallas\/[^/]+$/.test(p)).map(p=>p.split('/')[1]));
+ for(const p of paths){const [col,id]=p.split('/');if(['mantenimientos','ordenesCompra'].includes(col)&&S.data[col]?.[id]?.fallaId)fids.add(S.data[col][id].fallaId);}
+ if(!fids.size)return transaccionCR(paths,fn);
+ return n2Operacion('orden ligada a incidencia',async()=>{
+ const esperadas=Object.fromEntries([...fids].map(fid=>[fid,n2Contenido(op.fallasEsperadas?.[fid]||S.data.fallas?.[fid])])),extra=[];
+ for(const fid of fids){if(!paths.includes('fallas/'+fid))extra.push('fallas/'+fid);const n=(esperadas[fid]?.nEventos||0)+1;extra.push(`fallas/${fid}/eventos/EVT-${n}`);}
+ const todas=[...paths,...new Set(extra)],modificadas=new Set();
+ const resultado=await transaccionCR(todas,vals=>{
+  const docs=Object.fromEntries(todas.map((p,i)=>[p,vals[i]]));for(const fid of fids)fallaPermiteIntervencion(docs['fallas/'+fid]);
+  const r=fn(vals.slice(0,paths.length)),writes=[];
+  for(const [p,d]of r.writes||[]){
+   if(/^fallas\/[^/]+$/.test(p)){
+    const fid=p.split('/')[1],a=docs[p];if(!fids.has(fid)||!a)throw new Error('La referencia de la incidencia cambió. Reabre la orden.');
+    if(jsonEstable(n2Contenido(a))===jsonEstable(n2Contenido(d)))continue; // editar una OS ya listada no reescribe la falla
+    exigirAdmin();fallaPermiteIntervencion(a);if(a.estado!=='aceptada')throw new Error('La incidencia debe estar en atención.');
+    if(jsonEstable(n2Contenido(a))!==jsonEstable(esperadas[fid]))throw new Error('La incidencia cambió. Reabre la orden.');
+    const antes=a.osIds||[],despues=d.osIds||[],nuevo=despues.at(-1);if(despues.length!==antes.length+1||despues.length>50||jsonEstable(despues.slice(0,antes.length))!==jsonEstable(antes)||new Set(despues).size!==despues.length)throw new Error('La lista de OS debe conservar su orden y agregar una sola referencia.');
+    const pOS='ordenesCompra/'+nuevo,orden=(r.writes||[]).find(([x])=>x===pOS)?.[1];if(!orden||orden.fallaId!==fid||docs[pOS])throw new Error('La OS debe ser nueva y crearse junto con su referencia.');
+    const n=(a.nEventos||0)+1,ep=`fallas/${fid}/eventos/EVT-${n}`;if(!todas.includes(ep)||docs[ep])throw new Error('El evento cambió. Reabre la orden.');
+    const b={...d,etapa:n2Etapa(a),nEventos:n};n2ValidarAccion(a,b,'os',docs);writes.push([p,n2Tipos(b)],[ep,n2Tipos({accion:'os',detalle:'OS borrador enlazada a la incidencia',u:S.me,t:n2Sello(),...n2Diferencias(a,b),refId:nuevo})]);modificadas.add(fid);
+   }else{
+    const [col]=p.split('/');if(['mantenimientos','ordenesCompra'].includes(col)){
+     const previo=docs[p],fid=d.fallaId||null;if(previo&&(previo.fallaId||null)!==fid)throw new Error('El vínculo fallaId es inmutable.');
+     if(fid){if(!fids.has(fid))throw new Error('Reabre la orden: cambió su incidencia.');fallaPermiteIntervencion(docs['fallas/'+fid]);}
+    }writes.push([p,n2Tipos(d)]);
+   }
+  }
+  return {...r,writes};
+ });
+ if(DB)for(const fid of modificadas){S.data.fallas[fid]=await leerCR('fallas/'+fid);await coleccionCR(`fallas/${fid}/eventos`);}return resultado;
+ });
+}
+function n2EnlaceHtml(enlace){if(!enlace)return '';try{const u=new URL(enlace);if(u.protocol==='https:'&&/^https:\/\/[^\s]+$/.test(enlace))return `<a href="${esc(enlace)}" target="_blank" rel="noopener noreferrer">Abrir referencia</a>`;}catch(e){}return `<span class="muted">Enlace no válido: ${esc(enlace)}</span>`;}
+
+let n2SugerirUbicacionActual=null;
+/* La ficha usa la ruta anterior y conserva el historial de ventanas de 1b. */
+function n2Fecha(v){if(v&&typeof v==='object'){const s=v.seconds??v._seconds;if(Number.isFinite(s))v=new Date(s*1000+Number(v.nanoseconds??v._nanoseconds??0)/1e6).toISOString();else return 'Fecha pendiente';}return v?fmtDT(v):'Sin registro';}
+function n2Provisional(f){const u=n2Ubicacion(f);return !u.ubicacionEspacioId||!n2Activo(S.data.espacios?.[u.ubicacionEspacioId])||S.data.espacios[u.ubicacionEspacioId].nivel!=='ambiente';}
+function n2CriticaAbierta(f){return fallaPrioridad(f)==='critica'&&fallaPendiente(f);}
+function n2EtapaTexto(f){return fallaEstado(f)==='atendida'?'Atendida, sin verificación registrada':n2Etapa(f)==='evaluada'&&n2PendienteAutorizacion(f)?'Evaluada · pendiente de autorización':fallaEstado(f)==='sin_atencion'?'Aceptada sin atención':N2_ETAPAS[n2Etapa(f)]||'Etapa no disponible';}
+function n2Alertas(f){return `${n2CriticaAbierta(f)?'<p class="banner" style="border-color:var(--bad);color:var(--bad)" role="alert">⚠ CRÍTICA · protege a las personas y las instalaciones; registra las medidas inmediatas.</p>':''}${n2PendienteAutorizacion(f)?'<p class="banner" style="border-color:var(--warn)" role="status">⚠ Pendiente de autorización. No se pueden emitir OT ni crear OS. Se registra en la fase siguiente.</p>':''}${n2Provisional(f)?'<p class="banner">◈ Ubicación provisional · falta identificar un ambiente.</p>':''}${fallaAtrasada(f)?`<p class="banner" style="color:var(--bad)">Plazo de solución vencido: ${fmtD(f.plazo)}.</p>`:''}`;}
+function n2Boton(act,id,texto,ayuda,clase=''){return `<button type="button" class="btn ${clase}" data-act="${act}" data-id="${esc(id)}" title="${esc(ayuda)}">${texto}</button>`;}
+function n2Siguiente(f){if(S.readonly)return '';let a,t,h;
+ if(!n2Final(f)&&n2CriticaAbierta(f)&&!f.medidasInmediatas){a='fMedidas';t='Registrar medidas inmediatas';h='Registra los hechos de seguridad una sola vez; no crea gasto, OT ni OS.';}
+ else if(!n2Final(f)&&!f.plazo){a='fEditarPlazo';t='Registrar plazo de solución';h='La fecha es editable y no representa un plazo institucional.';}
+ else if(S.admin&&n2Etapa(f)==='registrada'){a='fEvaluar';t='Evaluar incidencia';h='Registra diagnóstico, procedencia y cuatro datos antes de decidir la intervención.';}
+ else if(S.admin&&n2Etapa(f)==='evaluada'&&f.evaluacion?.procede===false){a='fDescartar';t='Resolver evaluación que no procede';h='Descarta con motivo o señala otra incidencia existente como duplicada.';}
+ else if(S.admin&&n2Etapa(f)==='evaluada'&&f.evaluacion?.procede===true){if(n2PendienteAutorizacion(f)){if(!f.intervencionPreparada){a='fPreparar';t='Preparar intervención';h='Guarda el trabajo previsto sin emitir OT, OS ni autorización.';}}else if(!n2PreparacionCoherente(f)){a='fPreparar';t='Revisar preparación';h='La evaluación cambió. Revisa y vuelve a preparar antes de emitir.';}else if(!f.ubicacionEspacioId&&!f.espacioId){a='fUbicacion';t='Precisar ubicación para emitir';h='Identifica al menos un espacio activo, de cualquier nivel.';}else{a='fAceptar';t='Emitir OT';h='Crea las órdenes correctivas y su evento en una transacción.';}}
+ else if(!f.primeraRespuesta&&!n2Final(f)){a='fPrimeraRespuesta';t='Registrar primera respuesta';h='Primera actuación de atención, distinta de la evaluación y de las medidas de seguridad.';}
+ if(!a)return '';return n2Boton(a,f.id,t,h,'primary').replace('data-act=','data-n2-siguiente data-act=');}
+function n2PreparadaHtml(f){const p=f.intervencionPreparada;if(!p)return '<p>Sin intervención preparada.</p>';const coherente=p.ejecutor===f.evaluacion?.ejecutor&&(p.proveedorId||null)===(f.evaluacion?.proveedorId||null)&&(p.costoEstimado||0)===(f.costoEstimado||0),pendiente=n2PendienteAutorizacion(f),emitida=n2Etapa(f)==='en_atencion';
+ return `<section data-n2-preparada="${pendiente?'pendiente':emitida?'emitida':coherente?'lista':'anterior'}" class="banner" style="${pendiente?'background:var(--warn-soft,#fff3d6);border-color:var(--warn,#ad6b00)':'background:#f3f4f6;border-color:#d1d5db;color:#333'}"><b>${pendiente?'⚠ Intervención preparada · no emitible: requiere autorización':emitida?'○ Intervención emitida · preparación conservada':coherente?'○ Intervención preparada · lista para emitir':'○ Preparación anterior · revisa el trabajo y vuelve a prepararlo'}</b>${pendiente?'<p>Se registra en la fase siguiente.</p>':''}<p>${esc(p.descripcion)}</p><p>Fecha programada: ${fmtD(p.fechaProg)} · Costo previsto: ${money(p.costoEstimado||0)}</p><p>Preparada: ${n2Fecha(p.t)} · ${esc(who(p.u))}</p></section>`;}
+function n2Dato(t,v){return `<div><dt class="muted small">${t}</dt><dd style="margin:4px 0 12px;overflow-wrap:anywhere">${v||'Sin registro'}</dd></div>`;}
+function n2EvaluacionHtml(f){const e=f.evaluacion;if(!e)return '<p>Sin evaluación registrada.</p>';return `<dl class="grid2">${n2Dato('Diagnóstico',esc(e.diagnostico))}${n2Dato('¿Procede?',e.procede?'Sí':'No')}${n2Dato('Ejecutor',e.ejecutor==='proveedor'?'Proveedor':'Interno')}${n2Dato('Proveedor',esc(S.data.proveedores?.[e.proveedorId]?.nombre||e.proveedorId||'No citado'))}${n2Dato('Cobertura',esc({contrato:'Contrato',fuera_contrato:'Fuera de contrato',sin_contrato:'Sin contrato'}[e.cobertura]||e.cobertura))}${n2Dato('Contrato',esc(S.data.contratos?.[e.contratoId]?.referencia||e.contratoId||'No citado'))}${n2Dato('Garantía',e.garantia==='vigente'?'Vigente':'No aplica')}${n2Dato('Nota de garantía',esc(e.notaGarantia||''))}${n2Dato('¿Requiere autorización?',e.autorizacionRequerida?'Sí · '+esc((e.motivos||[]).join(', ')):'No')}${n2Dato('Fecha de evaluación',n2Fecha(e.t)+' · '+esc(who(e.u)))}</dl>`;}
+const N2_TITULOS_CAMPO={plazo:'Plazo de solución',primeraRespuesta:'Primera respuesta',medidasInmediatas:'Medidas inmediatas',nEvidencias:'Número de evidencias',evaluacion:'Evaluación',prioridad:'Prioridad',responsableId:'Responsable',costoEstimado:'Costo estimado',areaGastoId:'Área de gasto',respuestaHasta:'Objetivo de primera respuesta',intervencionPreparada:'Intervención preparada',estado:'Estado',etapa:'Etapa',mantenimientoIds:'Órdenes de trabajo',mantenimientoId:'OT principal',osIds:'Órdenes de servicio',uResp:'Usuario de respuesta',tResp:'Fecha anterior de respuesta',motivo:'Motivo',duplicadaDe:'Duplicada de',ubicacionEspacioId:'Espacio de ubicación',ubicacionTexto:'Ubicación descriptiva',texto:'Texto',diagnostico:'Diagnóstico',procede:'Procede',ejecutor:'Ejecutor',proveedorId:'Proveedor',cobertura:'Cobertura',contratoId:'Contrato',garantia:'Garantía',notaGarantia:'Nota de garantía',autorizacionRequerida:'Requiere autorización',motivos:'Motivos',u:'Autor',t:'Fecha',anulada:'Anulada',motivoAnulacion:'Motivo de anulación'};
+function n2Valor(v,k){if(v==null)return 'Sin registro';if(['u','uResp','uAnul'].includes(k))return esc(who(v));if(['t','tResp','tAnul'].includes(k))return n2Fecha(v);if(typeof v==='boolean')return v?'Sí':'No';if(Array.isArray(v))return v.map(x=>n2Valor(x)).join(' · ');if(typeof v==='object')return Object.entries(v).map(([c,x])=>`${esc(N2_TITULOS_CAMPO[c]||c)}: ${n2Valor(x,c)}`).join('<br>');return esc(v);}
+function n2HistorialHtml(f){const P=S.data[`fallas/${f.id}/eventos`]||{},n=f.nEventos||0;if(S.n2Cargando?.[f.id])return '<p>Actualizando historial del servidor…</p>';
+ if(!n)return `<p><b>Reconstruido de datos anteriores.</b> No hay eventos de servidor para este registro.</p><ol><li>Reporte: ${n2Fecha(f.t)} · ${esc(who(f.u))}</li>${f.tResp?`<li>Respuesta anterior: ${n2Fecha(f.tResp)} · ${esc(who(f.uResp))}</li>`:''}</ol>`;
+ const ids=Object.keys(P).sort((a,b)=>Number(a.slice(4))-Number(b.slice(4))),completo=ids.length===n&&ids.every((id,i)=>id==='EVT-'+(i+1));
+ return `${completo?'':'<p class="banner" role="alert">Historial incompleto · faltan eventos o el contador no coincide.</p>'}<p class="hint">El detalle es narrativo. Los valores anteriores, nuevos y referencias describen el cambio registrado.</p><ol class="timeline">${ids.map(id=>{const e=P[id];return `<li><div><b>${esc(id)} · ${esc(String(e.accion||'Sin acción').replaceAll('_',' '))}</b><p>${n2Fecha(e.t)} · ${esc(who(e.u))}</p><p>${esc(e.detalle)}</p>${Object.keys(e.despues||{}).length?`<dl>${Object.entries(e.despues).map(([k,v])=>n2Dato(esc(N2_TITULOS_CAMPO[k]||k),`${n2Valor(e.prev?.[k],k)} → ${n2Valor(v,k)}`)).join('')}</dl>`:''}${e.refId?`<p>Referencia: ${n2Valor(e.refId)}</p>`:''}${e.evidenciaId?`<p>Evidencia: ${esc(e.evidenciaId)}</p>`:''}</div></li>`;}).join('')}</ol>`;
+}
+function n2EvidenciasHtml(f){const E=S.data[`fallas/${f.id}/evidencias`]||{},ids=Object.keys(E).sort((a,b)=>Number(a.slice(3))-Number(b.slice(3)));
+ return `${!S.readonly?n2Boton('fEvidencia',f.id,'Agregar evidencia','Registra una referencia; no sube archivos. Máximo 100 por incidencia.'):''}<p class="hint">Las referencias originales no se editan. Las anuladas se conservan visibles.</p>${ids.map(id=>{const e=E[id];return `<article class="card" data-n2-evidencia="${esc(id)}"><div style="${e.anulada?'text-decoration:line-through':''}"><b>${esc(id)} · ${esc(e.tipo)}${e.numero?' · '+esc(e.numero):''}</b><p>${esc(e.descripcion)}</p>${n2EnlaceHtml(e.enlace)}<p>Documento: ${e.fecha?fmtD(e.fecha):'Sin fecha'} · Registrada: ${n2Fecha(e.t)} · ${esc(who(e.u))}</p></div>${e.anulada?`<p>ANULADA · ${esc(e.motivoAnulacion)} · ${n2Fecha(e.tAnul)} · ${esc(who(e.uAnul))}</p>`:S.admin&&!S.readonly?`<button type="button" class="btn" data-act="fAnularEvidencia" data-id="${esc(f.id)}" data-evidencia="${esc(id)}" title="Conserva el original y registra motivo, autor y fecha de anulación">Anular referencia</button>`:''}</article>`;}).join('')||'<p>Sin evidencia documental.</p>'}`;
+}
+function n2IntervencionesHtml(f){return `${n2PreparadaHtml(f)}<h3>Órdenes de trabajo</h3><p>${fallaAvance(f)}</p>${n2OTIds(f.id,f).map(id=>{const m=S.data.mantenimientos[id];return `<p>${n2Boton('fVerOT',id,esc(id),'Consulta la OT y su estado actual.')} · ${esc(m?otNombre(m)+' · '+(MEST[m.estado]?.l||m.estado):'No disponible')}</p>`;}).join('')}<h3>Órdenes de servicio</h3><p>${fallaOSHtml(f)}</p>${S.admin&&!S.readonly&&f.estado==='aceptada'&&!n2PendienteAutorizacion(f)?`<div class="row">${n2Boton('fNuevaOT',f.id,'Crear otra OT','Agrega una sola OT al final, conservando las referencias anteriores.')}${n2Boton('fCrearOS',f.id,'Crear OS','Crea una OS borrador enlazada y registra su referencia.')}</div>`:''}${fallaEstado(f)==='atendida'?'<p>La verificación y el cierre se registran en la fase siguiente.</p>':''}`;}
+function n2ResumenHtml(f){const u=n2Ubicacion(f),e=f.evaluacion||{},ots=n2OTIds(f.id,f).map(id=>S.data.mantenimientos[id]).filter(Boolean),real=ots.filter(m=>m.estado==='completado'&&Number.isFinite(m.costo)&&m.costo>=0).reduce((a,m)=>a+m.costo,0),E=Object.keys(S.data[`fallas/${f.id}/evidencias`]||{}).length;
+ const acciones=!S.readonly&&!n2Final(f)?`${!f.primeraRespuesta?n2Boton('fPrimeraRespuesta',f.id,'Registrar primera respuesta','Registra una primera actuación, una sola vez.'):''}${!f.medidasInmediatas?n2Boton('fMedidas',f.id,'Registrar medidas inmediatas','Hechos de seguridad; no crea órdenes ni gasto.'):''}${n2Boton('fEditarPlazo',f.id,'Cambiar plazo','Registra el plazo anterior y el nuevo.')}${S.admin?n2Boton('fUbicacion',f.id,'Precisar ubicación','Registra la ubicación anterior y la nueva.')+n2Boton('fResponsable',f.id,'Cambiar responsable','Asigna una persona activa y conserva el dato anterior.'):''}`:'';
+ return `<div class="grid2"><section class="card"><h3>Planificación</h3><dl>${n2Dato('Clase',esc(f.clase||'incidencia'))}${n2Dato('Prioridad',esc(FALLA_PRI[fallaPrioridad(f)]))}${n2Dato('Plazo de solución',f.plazo?fmtD(f.plazo):'Sin plazo')}${n2Dato('Objetivo de primera respuesta',f.respuestaHasta?fmtD(f.respuestaHasta):'No fijado')}${n2Dato('Primera respuesta',f.primeraRespuesta?esc(f.primeraRespuesta.texto)+' · '+n2Fecha(f.primeraRespuesta.t):'Sin registro')}${n2Dato('Medidas inmediatas',f.medidasInmediatas?esc(f.medidasInmediatas.texto)+' · '+n2Fecha(f.medidasInmediatas.t):'Sin registro')}${n2Dato('Fecha de evaluación',e.t?n2Fecha(e.t):'Sin evaluación')}${n2Dato('Costo estimado',f.costoEstimado==null?'Sin estimado':money(f.costoEstimado))}${n2Dato('Área del gasto',esc(S.data.areas?.[f.areaGastoId]?.nombre||f.areaGastoId||'Sin asignar'))}</dl></section><section class="card"><h3>Organización</h3><dl>${n2Dato('Objetivos',fallaObjetivosHtml(f))}${n2Dato('Ubicación',esc(u.ubicacionEspacioId?espacioNombre(u.ubicacionEspacioId):'Sin espacio')+(u.ubicacionTexto?'<br>'+esc(u.ubicacionTexto):''))}${n2Dato('Responsable',esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar'))}${n2Dato('Ejecutor',esc(e.ejecutor||'Sin evaluación'))}${n2Dato('Cobertura',esc(e.cobertura||'Sin evaluación'))}${n2Dato('Garantía',esc(e.garantia||'Sin evaluación'))}</dl></section><section class="card"><h3>Dirección</h3>${n2PreparadaHtml(f)}<p>${fallaAvance(f)}</p><p>${fallaOSHtml(f)}</p></section><section class="card"><h3>Control</h3><p>Costo real de OT completadas: <b>${money(real)}</b></p><p>Estimado: ${f.costoEstimado==null?'Sin estimado':money(f.costoEstimado)}</p><p>${E} referencias documentales</p><p>La verificación y el cierre se registran en la fase siguiente.</p></section></div><div class="row" style="flex-wrap:wrap">${acciones}${S.admin&&!S.readonly&&n2Etapa(f)==='evaluada'?n2Boton('fEvaluar',f.id,'Reevaluar','Registra una evaluación con autor y hora del servidor.')+((n2Etapa(f)==='evaluada'&&f.evaluacion?.procede)?n2Boton('fPreparar',f.id,'Preparar intervención','Guarda la planificación sin emitir órdenes ni autorización.'):''):''}</div>`;
+}
+function n2FichaHtml(f){const tabs=['Resumen','Evaluación','Intervenciones','Evidencia','Historial'],tab=S.n2Tabs?.[f.id]||'Resumen',registro=S.data[`fallas/${f.id}/eventos`]?.['EVT-1'],duplicadas=fallas().filter(x=>x.duplicadaDe===f.id),contenido={Resumen:()=>n2ResumenHtml(f),'Evaluación':()=>n2EvaluacionHtml(f),Intervenciones:()=>n2IntervencionesHtml(f),Evidencia:()=>n2EvidenciasHtml(f),Historial:()=>n2HistorialHtml(f)};
+ return `<div data-n2-ficha="${esc(f.id)}" style="min-width:0;overflow-wrap:anywhere"><header><p>${esc(f.id)} · ${esc(f.clase||'incidencia')} · ${esc(FALLA_PRI[fallaPrioridad(f)])}</p><p><b>${esc(n2EtapaTexto(f))}</b> · Plazo de solución: ${f.plazo?fmtD(f.plazo):'Sin plazo'} · Responsable: ${esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar')}</p><p>${registro?.accion==='registro'?'Registro oficial: '+n2Fecha(registro.t):'Registro anterior: '+n2Fecha(f.t)+' · reconstruido de datos anteriores'}</p><nav aria-label="Etapas de la incidencia" class="row" style="flex-wrap:wrap">${['registrada','evaluada','en_atencion'].map(et=>`<span class="chip" ${n2Etapa(f)===et&&fallaEstado(f)!=='atendida'?'aria-current="step"':''}>${N2_ETAPAS[et]}</span>`).join('')}<span class="chip" ${fallaEstado(f)==='atendida'?'aria-current="step"':''}>Atendida, sin verificación registrada</span>${n2Final(f)?`<span class="chip" aria-current="step">${N2_ETAPAS[n2Etapa(f)]}</span>`:''}</nav><p>${n2Siguiente(f)}</p></header>${n2Alertas(f)}<p style="white-space:pre-wrap">${esc(f.texto)}</p>${f.duplicadaDe?`<p>Duplicada de ${n2Boton('fSeguimiento',f.duplicadaDe,esc(f.duplicadaDe),'Abre la incidencia de referencia.')}</p>`:''}${duplicadas.length?`<p>Incidencias duplicadas: ${duplicadas.map(x=>n2Boton('fSeguimiento',x.id,esc(x.id),'Abre la incidencia que señala este expediente.')).join(' ')}</p>`:''}${f.motivo?`<p>Motivo: ${esc(f.motivo)}</p>`:''}<div role="tablist" class="row" style="flex-wrap:wrap">${tabs.map(t=>`<button type="button" class="btn ${tab===t?'primary':''}" role="tab" aria-selected="${tab===t}" data-ui="n2Tab" data-id="${esc(f.id)}" data-tab="${t}" title="Consulta ${t.toLowerCase()}; no guarda cambios">${t}</button>`).join('')}<button type="button" class="btn" data-ui="n2Recargar" data-id="${esc(f.id)}" title="Vuelve a leer el expediente, eventos y evidencias del servidor">Recargar</button></div><section role="tabpanel" style="min-width:0">${contenido[tab]()}</section></div>`;
+}
+function n2PintarFicha(id){const el=$('#modal [data-n2-ficha]');if(!el||el.dataset.n2Ficha!==id)return;const f=S.data.fallas?.[id];if(f)el.outerHTML=n2FichaHtml({...f,id});}
+async function n2LeerDetalle(id){S.n2Cargando||={};S.n2Cargando[id]=true;try{const f=await leerCR('fallas/'+id);if(!f)throw new Error('La incidencia no está disponible.');S.data.fallas[id]=f;await Promise.all([coleccionCR(`fallas/${id}/eventos`),coleccionCR(`fallas/${id}/evidencias`)]);return f;}finally{S.n2Cargando[id]=false;n2PintarFicha(id);}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ui=n2Tab],[data-ui=n2Recargar]');if(!b)return;const id=b.dataset.id;if(b.dataset.ui==='n2Tab'){S.n2Tabs||={};S.n2Tabs[id]=b.dataset.tab;n2PintarFicha(id);}else n2LeerDetalle(id).catch(err=>{console.error('Leer incidencia',err);toast('Motivo: '+err.message);});});
+function n2Formulario(id,title,fields,guardar,op={}){exigirEscritura();const f=n2Contenido(S.data.fallas?.[id]);if(!f)return toast('La incidencia no está disponible.');openForm({title,note:op.note||esc(id),fields,wide:!!op.wide,ok:op.ok||'Guardar',submit:async v=>{await guardar(v,f);toast('Incidencia actualizada.');}});}
+const n2EspaciosOpts=()=>[['','Sin espacio identificado'],...vivos(S.data.espacios||{}).filter(n2Activo).map(e=>[e.id,espacioNombre(e.id)]).sort((a,b)=>a[1].localeCompare(b[1],'es'))];
+const n2PersonasOpts=()=>[['','Sin asignar'],...personas().filter(n2Activo).map(p=>[p.id,p.nombre])];
+function fallaModoPantalla(){const modo=$('#ff-modo')?.value;if(!modo)return;$('#f-bienes').hidden=modo!=='bienes';$('#ff-espacioId').closest('.fld').hidden=modo!=='espacio';$('#ff-elementoTexto').closest('.fld').hidden=modo!=='elemento';}
+function n2EvaluacionAyuda(f){const forzada=$('#ff-ejecutor').value==='proveedor'&&$('#ff-cobertura').value!=='contrato'||$('#ff-ejecutor').value==='interno'&&Number($('#ff-costoEstimado').value)>0,sel=$('#ff-autorizacionRequerida');if(forzada||f.evaluacion?.autorizacionRequerida)sel.value='si';sel.disabled=forzada||!!f.evaluacion?.autorizacionRequerida;const gasto=$('#ff-motivos input[value=gasto]');if(forzada&&gasto)gasto.checked=true;let nota=$('#n2-eval-aviso');if(!nota){nota=document.createElement('p');nota.id='n2-eval-aviso';nota.className='banner';$('#mextra').append(nota);}nota.textContent=sel.value==='si'?'Requiere autorización. Podrás preparar la intervención; no emitir OT ni crear OS. Se registra en la fase siguiente.':'La evaluación no requiere autorización según los datos indicados. No representa una autorización institucional.';}
+Object.assign(ACT,{
+ fReportar(bienId){exigirEscritura();n2SugerirUbicacionActual=null;S.fDraft=bienId?[bienId]:[];const registroId='FA-'+today().replaceAll('-','')+'-'+uid();let plazoManual=false,ubicacionManual=false;const inicial=n2Ubicacion({bienIds:S.fDraft});
+ openForm({title:'Registrar incidencia',note:'Registra el hecho, su ubicación y sus tiempos. La evaluación y cualquier compromiso económico son pasos separados.',wide:true,fields:[
+  {k:'modo',l:'Objetivo de la incidencia',t:'select',opts:[['bienes','Bienes o equipos (1–50)'],['espacio','Un espacio'],['elemento','Elemento no registrado']],v:'bienes',full:true,help:'Elige un solo modo. No registra un bien nuevo en el inventario.'},
+  {k:'espacioId',l:'Espacio afectado',t:'select',opts:n2EspaciosOpts(),full:true,help:'El objetivo es un espacio activo de cualquier nivel.'},
+  {k:'elementoTexto',l:'Elemento no registrado',full:true,help:'Describe el elemento con hasta 200 caracteres; no crea una ficha de bien.'},
+  {k:'texto',l:'Descripción de la incidencia',t:'textarea',full:true,req:true,help:'Describe el hecho con un máximo de 500 caracteres. El registro original no se edita.'},
+  {k:'prioridad',l:'Prioridad',t:'select',opts:Object.entries(FALLA_PRI),v:'media',req:true,help:'Crítica activa una alerta y exige medidas inmediatas antes de evaluar.'},
+  {k:'plazo',l:'Plazo de solución',t:'date',v:fallaPlazo('media'),req:true,help:'Sugerencia de la app; no es un plazo institucional. Alta/Media/Baja: 2/7/30 días, editable. Crítica: ingresa la fecha, sin sugerencia.'},
+  {k:'respuestaHasta',l:'Objetivo de primera respuesta',t:'date',help:'Opcional, sin sugerencia. Es distinto del plazo de solución.'},
+  {k:'ubicacionEspacioId',l:'Espacio de ubicación',t:'select',opts:n2EspaciosOpts(),v:inicial.ubicacionEspacioId||'',full:true,help:'Puede ser sede, edificio, piso o ambiente. Sin ambiente, la ubicación queda provisional.'},
+  {k:'ubicacionTexto',l:'Ubicación descriptiva',v:inicial.ubicacionTexto||'',full:true,help:'Hasta 200 caracteres. Obligatoria si no eliges un espacio de nivel ambiente.'},
+  {k:'medidasTexto',l:'Medidas inmediatas (opcional al registrar)',t:'textarea',full:true,help:'Hechos de seguridad, hasta 1 000 caracteres. Se registran una sola vez con hora del servidor; no crean OT, OS ni gasto.'}
+ ],ok:'Registrar incidencia',submit:async v=>{
+  exigirEscritura();const bienIds=v.modo==='bienes'?[...S.fDraft]:[],espacioId=v.modo==='espacio'?v.espacioId||null:null,elementoTexto=v.modo==='elemento'?v.elementoTexto?.trim()||null:null;
+  const f={clase:'incidencia',etapa:'registrada',estado:'reportada',texto:v.texto.trim(),prioridad:v.prioridad,plazo:v.plazo,respuestaHasta:v.respuestaHasta||null,bienIds,bienId:bienIds.length===1?bienIds[0]:null,espacioId,elementoTexto,ubicacionEspacioId:v.ubicacionEspacioId||null,ubicacionTexto:v.ubicacionTexto?.trim()||null,...(v.medidasTexto?.trim()?{medidasInmediatas:{texto:n2Texto(v.medidasTexto,1,1000,'Medidas inmediatas'),u:S.me,t:n2Sello()}}:{}),u:S.me,t:nowIso(),mantenimientoIds:[],mantenimientoId:null,osIds:[],motivo:'',uResp:null,tResp:null,nEventos:1,nEvidencias:0};
+  if(f.plazo<today())return {error:'Indica un plazo válido, no anterior al registro.'};await fallaRegistrarGuardar(registroId,f);toast('Incidencia registrada.');
+ }});
+ const area=document.createElement('div');area.id='f-bienes';area.className='fld full';area.innerHTML='<label for="f-buscar">Bienes o equipos (1 a 50)</label><div class="row"><div class="fld grow"><input class="inp" id="f-buscar" placeholder="Código ADM, contable, de equipo o descripción"><div class="sug" hidden></div></div><button type="button" class="btn" data-act="fAgregar" title="Enlaza un objetivo existente; no modifica el inventario">Agregar</button></div><small class="help">Agrega entre 1 y 50 bienes o equipos disponibles, sin repetir.</small><div id="f-elegidos" class="row"></div>';$('#ff-modo').closest('.fld').after(area);attachSug('f-buscar','objetivos');fallaSeleccionPintar();fallaModoPantalla();
+ $('#ff-texto').maxLength=500;$('#ff-elementoTexto').maxLength=200;$('#ff-ubicacionTexto').maxLength=200;$('#ff-medidasTexto').maxLength=1000;$('#ff-plazo').min=today();
+ const requerirUbicacion=()=>{$('#ff-ubicacionTexto').required=S.data.espacios?.[$('#ff-ubicacionEspacioId').value]?.nivel!=='ambiente';};const sugerir=()=>{if(ubicacionManual){requerirUbicacion();return;}const modo=$('#ff-modo').value,u=n2Ubicacion(modo==='espacio'?{espacioId:$('#ff-espacioId').value}:modo==='bienes'?{bienIds:S.fDraft}:{});$('#ff-ubicacionEspacioId').value=u.ubicacionEspacioId||'';$('#ff-ubicacionTexto').value=u.ubicacionTexto||'';requerirUbicacion();};n2SugerirUbicacionActual=sugerir;requerirUbicacion();
+ $('#ff-modo').addEventListener('change',()=>{fallaModoPantalla();sugerir();});$('#ff-espacioId').addEventListener('change',sugerir);$('#ff-ubicacionEspacioId').addEventListener('change',()=>{ubicacionManual=true;requerirUbicacion();});$('#ff-ubicacionTexto').addEventListener('input',()=>ubicacionManual=true);$('#ff-plazo').addEventListener('input',()=>plazoManual=true);$('#ff-prioridad').addEventListener('change',()=>{if(!plazoManual)$('#ff-plazo').value=$('#ff-prioridad').value==='critica'?'':fallaPlazo($('#ff-prioridad').value);});
+ },
+ fSeguimiento(id){const f=S.data.fallas?.[id];if(!f)return toast('La incidencia no está disponible.');S.n2Cargando||={};S.n2Cargando[id]=!!DB;openForm({title:'Expediente de incidencia · '+id,wide:true,note:n2FichaHtml({...f,id}),fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;if(DB)n2LeerDetalle(id).catch(e=>{console.error('Leer expediente',e);toast('Motivo: '+e.message);});},
+ fEvaluar(id){exigirAdmin();const f=S.data.fallas?.[id],e=f?.evaluacion||{};if(!f||!['registrada','evaluada'].includes(n2Etapa(f)))return toast('La etapa ya no permite evaluar.');
+ const P=[['','Sin proveedor citado'],...proveedores().filter(n2Activo).map(p=>[p.id,p.nombre])],C=[['','Sin contrato'],...contratos().filter(c=>n2Activo(c)&&c.vigenciaDesde<=today()&&c.vigenciaHasta>=today()).map(c=>[c.id,c.referencia||c.id])];
+ n2Formulario(id,f.evaluacion?'Reevaluar incidencia':'Evaluar incidencia',[
+ {k:'diagnostico',l:'Diagnóstico',t:'textarea',v:e.diagnostico||'',req:true,full:true,help:'Hasta 1 000 caracteres. La fecha de evaluación no equivale a primera respuesta.'},
+ {k:'procede',l:'¿Procede intervenir?',t:'select',opts:[['si','Sí'],['no','No']],v:e.procede===false?'no':'si',req:true,help:'Si no procede, solo se permite descartar o marcar como duplicada.'},
+ {k:'ejecutor',l:'Ejecutor previsto',t:'select',opts:[['interno','Interno'],['proveedor','Proveedor']],v:e.ejecutor||'interno',req:true,help:'Proveedor requiere elegir una referencia activa.'},
+ {k:'proveedorId',l:'Proveedor citado',t:'select',opts:P,v:e.proveedorId||'',help:'Obligatorio si ejecuta un proveedor o se cita un contrato; debe estar activo.'},
+ {k:'cobertura',l:'Cobertura',t:'select',opts:[['contrato','Contrato'],['fuera_contrato','Fuera de contrato'],['sin_contrato','Sin contrato']],v:e.cobertura||'sin_contrato',req:true,help:'Contrato exige vigencia en Lima, mismo proveedor y cobertura de todos los objetivos mediante sus planes.'},
+ {k:'contratoId',l:'Contrato citado',t:'select',opts:C,v:e.contratoId||'',help:'Solo contratos activos y vigentes. La cobertura de los objetivos se vuelve a validar al guardar.'},
+ {k:'garantia',l:'Garantía',t:'select',opts:[['vigente','Vigente'],['no_aplica','No aplica']],v:e.garantia||'no_aplica',req:true,help:'Deja constancia del criterio de garantía; no representa una autorización.'},
+ {k:'notaGarantia',l:'Nota de garantía',t:'textarea',v:e.notaGarantia||'',full:true,help:'Opcional, hasta 500 caracteres.'},
+ {k:'autorizacionRequerida',l:'¿Requiere autorización?',t:'select',opts:[['no','No'],['si','Sí']],v:e.autorizacionRequerida?'si':'no',req:true,help:'Proveedor fuera de contrato o costo interno mayor que cero fuerzan Sí y motivo gasto. No vuelve a No en N2.'},
+ {k:'motivos',l:'Motivos de autorización',t:'checks',opts:[['gasto','Gasto'],['impacto','Impacto'],['fuera_alcance','Fuera de alcance'],['seguridad','Seguridad']],v:e.motivos||[],full:true,help:'Elige uno o más cuando se requiera autorización. Gasto se agrega automáticamente si corresponde.'},
+ {k:'prioridad',l:'Prioridad final',t:'select',opts:Object.entries(FALLA_PRI),v:fallaPrioridad(f),req:true,help:'El plazo de solución no se recalcula. Crítica exige medidas inmediatas ya registradas.'},
+ {k:'responsableId',l:'Responsable del expediente',t:'select',opts:n2PersonasOpts(),v:f.responsableId||'',help:'Persona activa, no unida a otra. No cambia el custodio del bien.'},
+ {k:'costoEstimado',l:'Costo estimado (S/)',t:'number',v:f.costoEstimado??0,help:'Mayor o igual a cero. Con ejecutor interno, un valor mayor que cero requiere autorización.'},
+ {k:'areaGastoId',l:'Área del gasto',t:'select',opts:[['','Sin asignar'],...areas().filter(n2Activo).map(a=>[a.id,a.nombre])],v:f.areaGastoId||'',help:'Área activa que asumiría el gasto; no crea un compromiso económico.'},
+ {k:'respuestaHasta',l:'Objetivo de primera respuesta',t:'date',v:f.respuestaHasta||'',help:'Opcional, sin sugerencia. Se conserva separado del plazo de solución.'}
+ ],(v,esperada)=>fallaEvaluarGuardar(id,v,esperada),{wide:true,note:'La evaluación no autoriza gasto. Las urgencias y sus gastos se registran como hechos y compromisos separados; su regularización corresponde a la fase siguiente.'});
+ $('#ff-diagnostico').maxLength=1000;$('#ff-notaGarantia').maxLength=500;for(const k of ['ejecutor','cobertura','costoEstimado','autorizacionRequerida'])$('#ff-'+k).addEventListener('change',()=>n2EvaluacionAyuda(f));n2EvaluacionAyuda(f);
+ },
+ fPreparar(id){exigirAdmin();const f=S.data.fallas?.[id],p=f?.intervencionPreparada||{},e=f?.evaluacion;if(!e||n2Etapa(f)!=='evaluada'||!e.procede)return toast('Primero evalúa y registra que procede.');n2Formulario(id,'Preparar intervención',[
+ {k:'fechaProg',l:'Fecha programada',t:'date',req:true,v:p.fechaProg||today(),help:'Fecha prevista; no crea una OT.'},{k:'descripcion',l:'Trabajo preparado',t:'textarea',req:true,full:true,v:p.descripcion||f.texto,help:'Hasta 1 000 caracteres. Se conserva como planificación, sin emitir órdenes.'},{k:'personaId',l:'Persona ejecutora (si es interno)',t:'select',opts:n2PersonasOpts(),v:p.personaId||'',help:'Persona activa y no unida. Se valida al guardar.'},{k:'tecnico',l:'Técnico o referencia escrita',v:p.tecnico||'',help:'Referencia descriptiva del ejecutor interno; no crea una persona.'},{k:'costoEstimado',l:'Costo previsto (S/)',t:'number',v:f.costoEstimado??0,help:'Debe coincidir con lo evaluado. Si cambió el costo, reevalúa primero.'}
+ ],(v,esperada)=>fallaPrepararGuardar(id,v,esperada),{note:n2PendienteAutorizacion(f)?'⚠ No emitible: requiere autorización. Se registra en la fase siguiente. Preparar no genera OT, OS ni gasto.':'Preparar conserva el trabajo previsto; emitir OT es un paso separado.'});},
+ async fAceptar(id){exigirAdmin();if(typeof id!=='string')return toast('La falla ya fue atendida.');/* Compatibilidad con el llamador E3 que entrega el botón como segundo argumento de mNuevo; no es un ID. */const f=await n2IntervencionVerificar(id);if(n2Etapa(f)!=='evaluada')throw new Error('Motivo: primero evalúa la incidencia.');const p=f.intervencionPreparada||{},e=f.evaluacion||{},ej={...p,proveedorId:e.ejecutor==='proveedor'?e.proveedorId:null};n2Formulario(id,'Emitir órdenes correctivas',[
+ {k:'fechaProg',l:'Fecha programada',t:'date',v:p.fechaProg||today(),req:true,help:'Fecha prevista para las OT que se crearán.'},{k:'descripcion',l:'Trabajo a realizar',t:'textarea',v:p.descripcion||f.texto,req:true,full:true,help:'Hasta 1 000 caracteres; una OT por objetivo, o una OT de espacio para un elemento no registrado.'},...ejecutorFields(ej)
+ ],(v,esperada)=>fallaAceptarGuardar(id,v,esperada),{note:'La emisión crea OT, referencias e historial en una sola transacción. Revalida los objetivos y la evaluación; no modifica el inventario.',ok:'Emitir OT'});ejecutorAjustar();},
+ async fNuevaOT(id){exigirAdmin();const f=await n2IntervencionVerificar(id);if(f.estado!=='aceptada')throw new Error('Motivo: primero emite las OT iniciales.');const espacio=f.espacioId||f.elementoTexto&&f.ubicacionEspacioId;n2Formulario(id,'Crear otra OT de la incidencia',[
+ ...(!espacio?[{k:'objetivo',l:'Bien o equipo',t:'select',opts:fallaObjetivos(f).map(k=>[k,fallaObjetivo(k)?bienLabel(fallaObjetivo(k)):k]),req:true,help:'Debe ser uno de los objetivos originales de la incidencia.'}]:[]),{k:'fechaProg',l:'Fecha programada',t:'date',v:today(),req:true,help:'Fecha de la nueva OT.'},{k:'descripcion',l:'Trabajo a realizar',t:'textarea',full:true,req:true,v:f.texto,help:'Hasta 1 000 caracteres. Agrega una sola OT y conserva el orden anterior.'},...ejecutorFields({proveedorId:f.evaluacion?.ejecutor==='proveedor'?f.evaluacion.proveedorId:null})
+ ],(v,esperada)=>fallaOTAdicional(id,v,esperada));ejecutorAjustar();},
+ fPrimeraRespuesta(id){n2Formulario(id,'Registrar primera respuesta',[{k:'texto',l:'Primera actuación de atención',t:'textarea',req:true,full:true,help:'Hasta 1 000 caracteres. Una sola vez, con autor y hora del servidor; no sustituye la evaluación.'}],(v,f)=>fallaPrimeraRespuestaGuardar(id,v.texto,f));},
+ fMedidas(id){n2Formulario(id,'Registrar medidas inmediatas',[{k:'texto',l:'Medidas de seguridad realizadas',t:'textarea',req:true,full:true,help:'Hasta 1 000 caracteres; se registra una sola vez. Si no se requirieron, explica por qué. No crea OT, OS ni gasto.'}],(v,f)=>fallaMedidasGuardar(id,v.texto,f));},
+ fEditarPlazo(id){const f=S.data.fallas?.[id];n2Formulario(id,'Cambiar plazo de solución',[{k:'plazo',l:'Plazo de solución',t:'date',v:f?.plazo||'',req:true,help:'Fecha real, editable; no es un plazo institucional. Se conserva el valor anterior.'}],(v,f)=>fallaPlazoGuardar(id,v.plazo,f));},
+ fUbicacion(id){exigirAdmin();const u=n2Ubicacion(S.data.fallas[id]);n2Formulario(id,'Precisar ubicación',[{k:'ubicacionEspacioId',l:'Espacio de ubicación',t:'select',opts:n2EspaciosOpts(),v:u.ubicacionEspacioId||'',full:true,help:'Espacio activo de cualquier nivel. Sin ambiente, la ubicación continúa provisional.'},{k:'ubicacionTexto',l:'Ubicación descriptiva',v:u.ubicacionTexto||'',full:true,help:'Hasta 200 caracteres; obligatoria si no eliges un ambiente.'}],(v,f)=>fallaUbicacionGuardar(id,v,f));},
+ fResponsable(id){exigirAdmin();n2Formulario(id,'Cambiar responsable',[{k:'responsableId',l:'Responsable del expediente',t:'select',opts:n2PersonasOpts().filter(([id])=>id),v:S.data.fallas[id]?.responsableId||'',req:true,help:'Persona activa y no unida; no cambia el custodio ni la toma.'}],(v,f)=>fallaResponsableGuardar(id,v.responsableId,f));},
+ fDescartar(id){exigirAdmin();const f=S.data.fallas?.[id];if(n2Etapa(f)!=='evaluada'||f.evaluacion?.procede!==false)return toast('Motivo: primero evalúa y registra que no procede.');n2Formulario(id,'Resolver incidencia que no procede',[{k:'modo',l:'Decisión',t:'select',opts:[['descarte','Descartar'],['duplicada','Marcar como duplicada']],v:'descarte',help:'La decisión es final en N2; las dos alternativas exigen motivo.'},{k:'duplicadaDe',l:'Incidencia de referencia (solo duplicada)',t:'select',opts:[['','Elige otra incidencia'],...fallas().filter(x=>x.id!==id).map(x=>[x.id,x.id+' · '+x.texto])],help:'Debe existir y ser distinta; se muestran enlaces en ambas fichas.'},{k:'motivo',l:'Motivo',t:'textarea',req:true,full:true,help:'Entre 1 y 1 000 caracteres; se conserva con autor e historial.'}],(v,f)=>{if(v.modo==='duplicada'&&!v.duplicadaDe)throw new Error('Motivo: elige otra incidencia.');return fallaDescartarGuardar(id,{motivo:v.motivo,duplicadaDe:v.modo==='duplicada'?v.duplicadaDe:null},f);});},
+ fEvidencia(id){n2Formulario(id,'Agregar evidencia documental',[{k:'tipo',l:'Tipo de referencia',t:'select',opts:['documento','acta','correo','informe','foto','otro'].map(v=>[v,v[0].toUpperCase()+v.slice(1)]),v:'documento',req:true,help:'Solo una referencia; no se suben archivos.'},{k:'numero',l:'Número o código',help:'Opcional, hasta 100 caracteres.'},{k:'fecha',l:'Fecha del documento',t:'date',help:'Opcional; distinta de la fecha de registro del servidor.'},{k:'enlace',l:'Enlace https://',full:true,help:'Opcional, hasta 500 caracteres, sin espacios. Se conserva el enlace original.'},{k:'descripcion',l:'Descripción de la evidencia',t:'textarea',full:true,req:true,help:'Entre 1 y 500 caracteres. El original no se edita; se puede anular con motivo.'}],(v,f)=>fallaEvidenciaGuardar(id,v,f));},
+ fAnularEvidencia(id,el){exigirAdmin();const eid=el?.dataset?.evidencia,e=structuredClone(S.data[`fallas/${id}/evidencias`]?.[eid]);if(!eid||!e||e.anulada)return toast('La evidencia no está disponible para anulación.');n2Formulario(id,'Anular referencia '+eid,[{k:'motivo',l:'Motivo de anulación',t:'textarea',full:true,req:true,help:'Entre 1 y 500 caracteres. Conserva el original y agrega autor, fecha y evento.'}],(v,f)=>fallaAnularEvidenciaGuardar(id,eid,v.motivo,f,e),{note:'El original se conserva visible tachado. La anulación no elimina archivos ni documentos.'});},
+ async fCrearOS(id){exigirAdmin();const f=await n2IntervencionVerificar(id);if(f.estado!=='aceptada')throw new Error('Motivo: primero emite las OT iniciales.');const espacio=f.espacioId||f.elementoTexto&&f.ubicacionEspacioId,items=espacio?[{descripcion:(f.elementoTexto?'[No registrado] '+f.elementoTexto+' · ':'')+f.texto+' · '+espacioNombre(espacio),cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]:fallaObjetivos(f).map(bid=>({descripcion:f.texto+' · '+(fallaObjetivo(bid)?bienLabel(fallaObjetivo(bid)):bid),cantidad:1,unidad:'Und',precioUnit:0,bienId:bid}));return ocForm(null,{clase:'OS',fallaId:id,items});}
+});
+for(const k of ['fEvaluar','fPreparar','fUbicacion','fResponsable','fAnularEvidencia'])ADMIN_ACT.add(k);
+
+/* Compatibilidad de listados y enlaces: solo la incidencia amplía su presentación. */
+function n2Metadatos(path,d){return /^fallas\/[^/]+\/(eventos|evidencias)\/[^/]+$/.test(path)?d:{...d,_m:TS()};}
+function ocGuardar(id,d,esperada,fallaEsperada){const fn=()=>ocGuardarContenido(id,d,esperada,fallaEsperada);return d.fallaId||esperada?.fallaId?n2Operacion('guardar OS',fn):fn();}
+function ocForm(id,semilla=null){const o=id?S.data.ordenesCompra?.[id]:semilla;if(!o?.fallaId)return ocFormContenido(id,semilla);return n2Operacion('abrir OS',async()=>{await n2IntervencionVerificar(o.fallaId);return ocFormContenido(id,semilla);});}
+function fallaOTIds(f){const ids=[...new Set([...(f?.mantenimientoIds||[]),...(f?.mantenimientoId?[f.mantenimientoId]:[])])],fid=f?.id||Object.keys(S.data.fallas||{}).find(id=>S.data.fallas[id]===f);if(!ids.length&&fid&&S.data.mantenimientos?.['OT-'+fid]?.fallaId===fid)ids.push('OT-'+fid);return ids;}
+function fallaObjetivosHtml(f,soloCodigos=false){if(f.elementoTexto)return '<b>[No registrado]</b> '+esc(f.elementoTexto);if(f.espacioId)return `<button class="btn link" data-act="espVer" data-id="${esc(f.espacioId)}">${esc(espacioNombre(f.espacioId))}</button>`;const ids=fallaObjetivos(f);return `${ids.length} ${ids.length===1?'bien':'bienes'}: `+ids.map(id=>{const x=fallaObjetivo(id);return `<button class="btn link" data-act="${x?.clase==='equipo'?'eqVer':'openBien'}" data-id="${esc(id)}">${esc(x?(soloCodigos?x.codigo||id:bienLabel(x)):id+' (no disponible)')}</button>`;}).join(' · ');}
+function fallaSeleccionPintar(){const out=$('#f-elegidos');if(!out)return;out.innerHTML=S.fDraft.map((id,i)=>`<span class="chip">${esc(fallaObjetivo(id)?bienLabel(fallaObjetivo(id)):id)} <button type="button" class="btn sm" data-act="fQuitar" data-id="${i}" aria-label="Quitar ${esc(id)}">×</button></span>`).join('');if($('#ff-modo')&&n2SugerirUbicacionActual)n2SugerirUbicacionActual();}
+function fallaFiltra(f,k){return k==='criticas'?n2CriticaAbierta(f):k==='por_evaluar'?n2Etapa(f)==='registrada':k==='autorizacion'?n2PendienteAutorizacion(f):k==='provisional'?n2Provisional(f):k==='pendientes'?fallaPendiente(f):k==='atrasadas'?fallaAtrasada(f):fallaEstado(f)===k;}
+function fallasOrdenadas(){return fallas().sort((a,b)=>Number(n2CriticaAbierta(b))-Number(n2CriticaAbierta(a))||Number(fallaAtrasada(b))-Number(fallaAtrasada(a))||['critica','alta','media','baja'].indexOf(fallaPrioridad(a))-['critica','alta','media','baja'].indexOf(fallaPrioridad(b))||(a.plazo||'9999').localeCompare(b.plazo||'9999')||(a.t||'').localeCompare(b.t||'')||a.id.localeCompare(b.id));}
+function fallaEtiquetas(f){return chip(n2EtapaTexto(f),'c-info')+' '+chip(FALLA_PRI[fallaPrioridad(f)],['critica','alta'].includes(fallaPrioridad(f))?'c-bad':'')+(fallaEstado(f)==='sin_atencion'?'<span class="small muted">Todas sus OT fueron canceladas</span>':'')+(n2CriticaAbierta(f)?' '+chip('⚠ CRÍTICA ABIERTA','c-bad'):'')+(n2PendienteAutorizacion(f)?' '+chip('⚠ Pendiente de autorización','c-warn'):'')+(n2Provisional(f)?' '+chip('◈ Ubicación provisional','c-warn'):'')+(fallaAtrasada(f)?' '+chip(`ATRASADA · venció hace ${-daysFrom(f.plazo)} días`,'c-bad'):'');}
+function fallasResumenHtml(){const L=fallas();return `<section class="card v2-info" data-resumen-fallas><h3>Fallas e incidencias</h3><div class="row" style="flex-wrap:wrap">${[['criticas','críticas abiertas'],['por_evaluar','por evaluar'],['autorizacion','pendientes de autorización'],['provisional','con ubicación provisional'],['atrasadas','atrasadas']].map(([k,l])=>`<button class="btn" data-act="fFiltroIr" data-id="${k}">${L.filter(f=>fallaFiltra(f,k)).length} ${l}</button>`).join('')}</div></section>`;}
+function vFallas(){const todas=fallasOrdenadas(),filtro=S.fFalla||'pendientes',L=todas.filter(f=>fallaFiltra(f,filtro)),filtros=[...FALLA_FILTROS.map(([k,l])=>[k,k==='reportada'?'Registradas y evaluadas':l]),['criticas','Críticas abiertas'],['por_evaluar','Por evaluar'],['autorizacion','Pendientes de autorización'],['provisional','Ubicación provisional']];return `<div class="row between"><h2>Fallas e incidencias</h2>${!S.readonly?'<button class="btn primary" data-act="fReportar">Registrar incidencia</button>':''}</div>${fallasResumenHtml()}<div class="row" style="flex-wrap:wrap" role="group" aria-label="Filtrar fallas">${filtros.map(([k,l])=>`<button class="btn ${k===filtro?'primary':''}" data-act="fFiltro" data-id="${k}" aria-pressed="${k===filtro}">${l} (${todas.filter(f=>fallaFiltra(f,k)).length})</button>`).join('')}</div>${L.map(f=>`<article class="card" data-falla="${esc(f.id)}"><div class="row" style="flex-wrap:wrap">${fallaEtiquetas(f)}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(f.texto)}</p><div>${fallaObjetivosHtml(f,true)}</div><p>Plazo: ${f.plazo?fmtD(f.plazo):'Sin plazo'} · Responsable: ${esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar')}</p><p>${fallaAvance(f)} · ${fallaOSHtml(f)}</p><div class="row" style="flex-wrap:wrap">${n2Siguiente(f)}${n2Boton('fSeguimiento',f.id,'Ver expediente','Consulta resumen, evaluación, intervenciones, evidencia e historial.')}</div></article>`).join('')||'<p class="empty">No hay incidencias para este filtro.</p>'}`;}
+
 const COLS=['bienes','mantenimientos','tomas','sistemas','equipos','planos','config','espacios','areas','personas','tiposBien','dudas','proveedores','planesPreventivos','fallas','presupuestos','ordenesCompra','visitas','contratos','registrosContables','conciliacionNotas','informesInventario'];
-const PATH_OK = p => COLS.includes(p) || /^informesInventario\/[^/]+\/partes$/.test(p) || /^registrosContables\/[^/]+\/partes$/.test(p) || /^tomas\/[^/]+\/conteos$/.test(p);
+const PATH_OK = p => COLS.includes(p) || /^fallas\/[^/]+\/(eventos|evidencias)$/.test(p) || /^informesInventario\/[^/]+\/partes$/.test(p) || /^registrosContables\/[^/]+\/partes$/.test(p) || /^tomas\/[^/]+\/conteos$/.test(p);
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
 const LOGO='<svg width="40" height="40" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="var(--accent)"/><path d="M8 9h12M8 14h12M8 19h7" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="19" r="2" fill="var(--accent-ink)"/></svg>';
 function gate(html){ let g=$('#gate'); if(!g){ g=document.createElement('div'); g.id='gate'; g.className='gate'; document.body.appendChild(g); } g.innerHTML=html?`<div class="gate-card">${LOGO}<h1>Control de Bienes</h1><div class="small muted" style="margin-top:-6px">Sociedad Bíblica Peruana</div>${html}</div>`:''; g.hidden=!html; document.body.classList.toggle('gated',!!html); const f=g.querySelector('input'); f&&f.focus(); }
@@ -4020,7 +4454,7 @@ const DBX = {
       get:()=>d.get() }; },
     onSnapshot:(cb,err)=>c.onSnapshot(cb,err) }; },
   doc:path=>FS.doc(path),
-  runTransaction:fn=>FS.runTransaction(t=>fn({ get:r=>t.get(r), set:(r,d)=>t.set(r,{...d,_m:TS()}), update:(r,p)=>t.set(r,{...p,_m:TS()},{merge:true}) })),
+  runTransaction:fn=>FS.runTransaction(t=>fn({ get:r=>t.get(r), set:(r,d)=>t.set(r,n2Metadatos(r.path,d)), update:(r,p)=>t.set(r,n2Metadatos(r.path,p),{merge:true}) })),
 };
 /* Carga incremental: lo guardado en este equipo (0 lecturas) + solo lo que cambió desde entonces. */
 const maxM={};
@@ -4063,7 +4497,8 @@ function prepararRespaldoPruebas(j){
     cantidades[p]=Object.keys(docs).length;
     for(const [id,d]of Object.entries(docs)){
       if(!id||id.includes('/')||id==='.'||id==='..'||!d||typeof d!=='object'||Array.isArray(d))throw new Error('Documento no válido: '+p+'/'+id);
-      const x={...d};delete x._m;items.push([p+'/'+id,x]);
+      const x={...d};delete x._m;
+      try{items.push([p+'/'+id,p==='fallas'||p.startsWith('fallas/')?n2RestaurarTiempos(x):x]);}catch(e){console.error('Validar respaldo de incidencia',p+'/'+id,e);throw new Error('Motivo: fecha de servidor no válida en '+p+'/'+id+'. '+e.message);}
     }
   }
   // Rechaza respaldos truncados antes de vaciar. Incluye incluso las subcolecciones vacías.
@@ -4074,7 +4509,7 @@ function prepararRespaldoPruebas(j){
     if(esAnual(t)){const p=`tomas/${id}/actasCR`;requerir(p);for(const op of Object.keys(j.colecciones[p]))requerir(`${p}/${op}/filas`);}
   }
   for(const c of ['registrosContables','informesInventario'])for(const id of Object.keys(j.colecciones[c]))requerir(`${c}/${id}/partes`);
-  return {items,cantidades,total:items.length};
+  return {items,cantidades,total:items.length,integridad:n2Integridad(j.colecciones)};
 }
 async function leerRespaldoPruebas(archivo){
   exigirProyectoPruebas(); // Antes de leer siquiera el archivo.
@@ -4085,7 +4520,7 @@ async function documentosPruebas(){
   exigirProyectoPruebas();const rutas=new Set();
   for(const c of COLS){const snap=await FS.collection(c).get({source:'server'});snap.docs.forEach(d=>rutas.add(d.ref.path));}
   // También encuentra descendientes huérfanos (borrar un padre no borra sus hijos).
-  for(const grupo of ['conteos','actasCR','filas','partes']){
+  for(const grupo of ['conteos','actasCR','filas','partes','eventos','evidencias']){
     const snap=await FS.collectionGroup(grupo).get({source:'server'});
     for(const d of snap.docs)if(rutaRespaldoPruebas(d.ref.parent.path))rutas.add(d.ref.path);
   }
@@ -4095,7 +4530,7 @@ async function lotePruebas(items,borrar,onProg){
   let done=0;
   for(let i=0;i<items.length;i+=400){
     exigirProyectoPruebas();const parte=items.slice(i,i+400),b=FS.batch();
-    for(const [p,d]of parte){if(borrar)b.delete(FS.doc(p));else b.set(FS.doc(p),{...d,_m:TS()});}
+    for(const [p,d]of parte){if(borrar)b.delete(FS.doc(p));else b.set(FS.doc(p),n2Metadatos(p,/^fallas\//.test(p)?n2RestaurarTiempos(d):d));}
     try{await b.commit();}catch(e){
       const motivo=`${borrar?'Vaciar':'Cargar'} lote: ${parte.map(([p])=>p).join(', ')}. ${e.message||e}`;
       console.error('Carga de pruebas',motivo,e);throw new Error(motivo);
@@ -4103,9 +4538,10 @@ async function lotePruebas(items,borrar,onProg){
     done+=parte.length;onProg?.(done,items.length,borrar?'Vaciando':'Cargando');
   }
 }
-async function cargarRespaldoPruebas(j,{confirmacion='',vaciar=true,onProg}={}){
+async function cargarRespaldoPruebas(j,{confirmacion='',confirmacionIntegridad='',vaciar=true,onProg}={}){
   exigirProyectoPruebas();if(confirmacion!=='PRUEBAS')throw new Error('Escribe PRUEBAS para confirmar.');
   const r=prepararRespaldoPruebas(j);
+  if(r.integridad.length&&confirmacionIntegridad!=='CARGAR CON DIFERENCIAS')throw new Error('Motivo: el respaldo tiene diferencias de integridad; revísalas y confirma expresamente antes de cargar.');
   try{
     if(vaciar)await lotePruebas((await documentosPruebas()).map(p=>[p]),true,onProg);
     await lotePruebas(r.items,false,onProg);
@@ -4130,8 +4566,8 @@ function cargarPruebasModal(){
   exigirProyectoPruebas();
   openForm({title:'Cargar respaldo de producción en pruebas',note:'Copia los datos del respaldo completo. Las cuentas de usuarios se conservan. Solo escribe en control-bienes-pruebas.',fields:[{k:'archivo',l:'Respaldo completo (.json)',t:'file',accept:'.json,application/json',req:true}],ok:'Ver vista previa',submit:async v=>{
     const j=await leerRespaldoPruebas(v.archivo),r=prepararRespaldoPruebas(j);
-    setTimeout(()=>openForm({title:'Confirmar carga en pruebas',wide:true,note:`<b>${r.total} documentos</b><ul>${Object.entries(r.cantidades).map(([p,n])=>`<li>${esc(p)}: <b>${n}</b></li>`).join('')}</ul><p>Vaciar elimina los datos actuales del modelo de pruebas y sus subcolecciones, excepto usuarios. Si falla, corrige el motivo y vuelve a cargar el respaldo.</p>`,fields:[{k:'vaciar',l:'Vaciar antes los datos de pruebas',t:'checks',opts:[['si','Vaciar antes los datos de pruebas']],v:['si'],full:true},{k:'confirmacion',l:'Escribe PRUEBAS para confirmar',req:true,full:true}],ok:'Cargar en pruebas',danger:true,submit:async w=>{
-      const resultado=await cargarRespaldoPruebas(j,{confirmacion:w.confirmacion,vaciar:w.vaciar.includes('si'),onProg:(d,t,f)=>modalProgress(`${f}: ${d} de ${t} documentos…`)});
+    setTimeout(()=>openForm({title:'Confirmar carga en pruebas',wide:true,note:`${r.integridad.length?`<p class="warn"><b>Diferencias de integridad (${r.integridad.length})</b></p><ul>${r.integridad.map(x=>`<li>${esc(x.ruta)}: ${esc(x.motivo)}</li>`).join('')}</ul>`:''}<b>${r.total} documentos</b><ul>${Object.entries(r.cantidades).map(([p,n])=>`<li>${esc(p)}: <b>${n}</b></li>`).join('')}</ul><p>Vaciar elimina los datos actuales del modelo de pruebas y sus subcolecciones, excepto usuarios. Si falla, corrige el motivo y vuelve a cargar el respaldo.</p>`,fields:[...(r.integridad.length?[{k:'confirmacionIntegridad',l:'Tras revisar las diferencias, escribe CARGAR CON DIFERENCIAS',req:true,full:true,help:'Esta confirmación acepta las diferencias indicadas; no las corrige.'}]:[]),{k:'vaciar',l:'Vaciar antes los datos de pruebas',t:'checks',opts:[['si','Vaciar antes los datos de pruebas']],v:['si'],full:true},{k:'confirmacion',l:'Escribe PRUEBAS para confirmar',req:true,full:true}],ok:'Cargar en pruebas',danger:true,submit:async w=>{
+      const resultado=await cargarRespaldoPruebas(j,{confirmacion:w.confirmacion,confirmacionIntegridad:w.confirmacionIntegridad||'',vaciar:w.vaciar.includes('si'),onProg:(d,t,f)=>modalProgress(`${f}: ${d} de ${t} documentos…`)});
       setTimeout(()=>openForm({title:'Resultado de la carga en pruebas',wide:true,note:`<p>${resultado.every(x=>x.ok)?'Cantidades verificadas: coinciden con el archivo.':'Hay diferencias; revisa las cantidades.'}</p><ul>${resultado.map(x=>`<li>${esc(x.coleccion)}: ${x.escritos}/${x.esperados} del archivo · ${x.existentes} en pruebas · ${x.ok?'OK':'DIFERENCIA'}</li>`).join('')}</ul>`,fields:[],ok:'Listo',submit:async()=>{}}),30);
     }}),30);return {keep:true};
   }});
@@ -4142,6 +4578,7 @@ const PLANO_IMG = id => /^LIM-(S2|S1|SM|P[1-5]|AZ)$/.test(id) ? `${id}.png` : nu
 function respaldoResumen(j){ const out=[]; let n=0; for(const [p,docs] of Object.entries(j.colecciones||{})){ if(!PATH_OK(p)) continue; const k=Object.keys(docs||{}).length; n+=k; if(!p.includes('/')) out.push([p,k]); } const nc=Object.entries(j.colecciones||{}).filter(([p])=>/\/conteos$/.test(p)).reduce((a,[,d])=>a+Object.keys(d).length,0); return {n,out,nc}; }
 async function importarRespaldo(j,onProg){
   exigirAdmin();
+  if(Object.entries(j.colecciones||{}).some(([p,d])=>/^fallas\/[^/]+\/(eventos|evidencias)$/.test(p)&&Object.keys(d||{}).length)||Object.values(j.colecciones?.fallas||{}).some(f=>f.nEventos>0))throw new Error('Motivo: la restauración de expedientes N2 está pendiente del procedimiento O-1. No se importó ningún registro.');
   if(Object.values(S.data.tomas||{}).some(esAnual)||Object.values(j.colecciones?.tomas||{}).some(esAnual))throw new Error('La restauración de una toma anual requiere revisión de sus actas y fichas. No se importó ningún registro; conserva el respaldo completo.');
   const items=[]; for(const [p,docs] of Object.entries(j.colecciones||{})){ if(!PATH_OK(p)) continue; for(const [id,d] of Object.entries(docs||{})){ const x={...d}; delete x._m; delete x._del; if(p==='bienes'&&x.crTomaCod!=null){ const lbl=String(x.crToma||''); x.crToma=String(x.crTomaCod); if(!x.crTomaNombre) x.crTomaNombre=lbl.includes(' — ')?lbl.split(' — ').slice(1).join(' — '):lbl; delete x.crTomaCod; } if(p==='config'&&id==='crPrioridad'&&x.map&&!x.crs){ x.crs=Object.fromEntries(Object.entries(x.map).map(([c,v])=>[String(c),{nombre:String(v.nombre||'').split(' — ').slice(1).join(' — ')||String(v.nombre||c),prioridad:Number(v.p)}])); delete x.map; } if(p==='planos'){ const f=PLANO_IMG(id); if(f) x.img=f; else if(x.img && !/^(data:|planos\/|LIM-[A-Z0-9]+\.png$)/.test(x.img)) x.img=null; } items.push([p,id,x]); } }
   let done=0; for(let i=0;i<items.length;i+=400){ exigirAdmin(); const b=FS.batch(); items.slice(i,i+400).forEach(([p,id,x])=>b.set(FS.collection(p).doc(id),{...x,_m:TS()})); await retry(()=>b.commit()); done+=Math.min(400,items.length-i); onProg&&onProg(done,items.length); }
@@ -4531,7 +4968,7 @@ function progresoUI(t){if(!t)return '<p class="hint">No hay una toma anual.</p>'
 // Consultas de inicio: no crean ni actualizan documentos.
 function pendientesInicio(){
  const hoy=today(),hasta=ppFechaDiaUI(hoy,28),OT=mants().filter(ordenAbierta).sort((a,b)=>(mEstado(b)==='vencido')-(mEstado(a)==='vencido')||String(a.fechaProg||'9999').localeCompare(b.fechaProg||'9999')||a.id.localeCompare(b.id));
- const F=fallas().filter(fallaPendiente).sort((a,b)=>(fallaEstado(b)==='reportada'||fallaEstado(b)==='sin_atencion')-(fallaEstado(a)==='reportada'||fallaEstado(a)==='sin_atencion')||String(a.t||'').localeCompare(b.t||''));
+ const F=fallasOrdenadas().filter(fallaPendiente);
  const O=ecoOrdenes().filter(o=>['borrador','aprobada'].includes(o.estado)).sort((a,b)=>String(a.tAprob||a.t||a.fecha||'').localeCompare(b.tAprob||b.t||b.fecha||''));
  const T=tomas().filter(t=>t.estado==='abierta').map(t=>({t,p:tomaProg(t),d:dudasToma(t.id,'abierta').length}));
  const P=[],dentro=f=>e3FechaValida(f)&&f>=hoy&&f<=hasta;
@@ -4546,9 +4983,9 @@ function pendientesInicio(){
  return {OT,F,O,P,T,atrasadas,sinAtender,dudas,campana:atrasadas+sinAtender+O.length+dudas};
 }
 function ppFechaDiaUI(f,n){const d=new Date(f+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
-function vInicio(){const D=pendientesInicio(),tabla=(k,titulo,v,heads,rows)=>`<section class="v2-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'fallas'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<p class="empty">Nada pendiente</p>'}</div></section>`,fila=(act,id,cols)=>`<tr tabindex="0" data-inicio-act="${act}" data-id="${esc(id)}">${cols.map(c=>`<td title="${esc(c.replace(/<[^>]*>/g,''))}">${c}</td>`).join('')}</tr>`;
+function vInicio(){const D=pendientesInicio(),criticas=D.F.filter(n2CriticaAbierta),tabla=(k,titulo,v,heads,rows)=>`<section class="v2-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'fallas'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<p class="empty">Nada pendiente</p>'}</div></section>`,fila=(act,id,cols)=>`<tr tabindex="0" data-inicio-act="${act}" data-id="${esc(id)}">${cols.map(c=>`<td title="${esc(c.replace(/<[^>]*>/g,''))}">${c}</td>`).join('')}</tr>`;
  const cifra=(k,t,n,d)=>`<article class="v2-stat" data-cifra="${k}"><i class="stat-icon" aria-hidden="true">${iconoUI({ot:'mant',preventivos:'inv',fallas:'alerta',ordenes:'eco'}[k])}</i><div><span>${t}</span><b>${n}</b><small>${d}</small></div></article>`;
- return `<div class="v2-dashboard">${D.T.filter(x=>x.p.pend||x.d).length?`<div class="v2-inv-notice" data-aviso-toma>${D.T.filter(x=>x.p.pend||x.d).map(x=>`<span><b>Toma de inventario ${esc(cfAnio(x.t))}</b> · ${x.p.pend} bienes por verificar · ${x.d} dudas por responder</span>`).join(' · ')}<a href="#${RUTAS.inventario}">Ir a Tomas ›</a></div>`:''}<div class="v2-stats">${cifra('ot','Órdenes de trabajo abiertas',D.OT.length,D.atrasadas+' atrasada'+(D.atrasadas===1?'':'s'))}${cifra('preventivos','Mantenimientos preventivos',D.P.length,'en las próximas 4 semanas')}${cifra('fallas','Fallas e incidencias abiertas',D.F.length,D.sinAtender+' sin atender')}${cifra('ordenes','Órdenes de compra y servicio por atender',D.O.length,D.O.filter(o=>o.estado==='aprobada'&&o.clase==='OS').length+' por dar conformidad')}</div><div class="v2-panels">${tabla('ot','Órdenes de trabajo abiertas','mantenimientos',['OT','Trabajo','Bien o sistema','Estado','Vence'],D.OT.map(m=>fila('fVerOT',m.id,[esc(m.id),esc(m.tipo),esc(otNombre(m)),chip(mEstado(m)==='vencido'?'Atrasada':MEST[m.estado]?.l||m.estado,mEstado(m)==='vencido'?'c-bad':MEST[m.estado]?.c||''),esc(fmtD(m.fechaProg))])))}${tabla('preventivos','Mantenimientos preventivos · próximas 4 semanas','planes',['Mantenimiento','Plan (frecuencia)','Fecha'],D.P.map(p=>fila(p.act,p.id,[esc(p.nombre),esc(p.plan+(p.frecuencia?' · '+p.frecuencia+' meses':'')),esc(fmtD(p.fecha))])))}${tabla('ordenes','Órdenes de compra y servicio por atender','ordenesCompra',['Orden','Qué se pide','Qué falta','Desde'],D.O.map(o=>fila('ocVer',o.id,[esc(o.clase+' · '+(o.numero||'Sin número')),esc((o.items||[]).map(i=>i.descripcion).join(' · ')),chip(o.estado==='borrador'?'Aprobar':o.clase==='OC'?'Recibir':'Dar conformidad',o.estado==='borrador'?'':'c-warn'),esc(fmtD(o.tAprob||o.t||o.fecha))])))}${tabla('fallas','Fallas e incidencias abiertas','fallas',['Falla','Qué pasa','Dónde','Estado'],D.F.map(f=>fila('fSeguimiento',f.id,[esc(f.id),esc(f.texto),esc(f.espacioId?espacioNombre(f.espacioId):fallaObjetivos(f).map(id=>{const b=S.data.bienes[id]||S.data.equipos[id];return b?ubic(b)||ubicEq(b)||b.nombre:id;}).join(' · ')),fallaEtiquetas(f)])))}</div></div>`;
+ return `<div class="v2-dashboard">${criticas.length?`<section class="banner" data-n2-criticas-inicio role="alert" style="border-color:var(--bad);color:var(--bad);overflow-wrap:anywhere"><b>⚠ Críticas abiertas (${criticas.length})</b>${criticas.map(f=>`<p>${n2Boton('fSeguimiento',f.id,esc(f.id),'Abre el expediente crítico y sus medidas inmediatas.')} · ${esc(f.texto)}</p>`).join('')}</section>`:''}${D.T.filter(x=>x.p.pend||x.d).length?`<div class="v2-inv-notice" data-aviso-toma>${D.T.filter(x=>x.p.pend||x.d).map(x=>`<span><b>Toma de inventario ${esc(cfAnio(x.t))}</b> · ${x.p.pend} bienes por verificar · ${x.d} dudas por responder</span>`).join(' · ')}<a href="#${RUTAS.inventario}">Ir a Tomas ›</a></div>`:''}<div class="v2-stats">${cifra('ot','Órdenes de trabajo abiertas',D.OT.length,D.atrasadas+' atrasada'+(D.atrasadas===1?'':'s'))}${cifra('preventivos','Mantenimientos preventivos',D.P.length,'en las próximas 4 semanas')}${cifra('fallas','Fallas e incidencias abiertas',D.F.length,D.F.filter(f=>n2Etapa(f)==='registrada').length+' por evaluar · Críticas abiertas: '+criticas.length)}${cifra('ordenes','Órdenes de compra y servicio por atender',D.O.length,D.O.filter(o=>o.estado==='aprobada'&&o.clase==='OS').length+' por dar conformidad')}</div><div class="v2-panels">${tabla('ot','Órdenes de trabajo abiertas','mantenimientos',['OT','Trabajo','Bien o sistema','Estado','Vence'],D.OT.map(m=>fila('fVerOT',m.id,[esc(m.id),esc(m.tipo),esc(otNombre(m)),chip(mEstado(m)==='vencido'?'Atrasada':MEST[m.estado]?.l||m.estado,mEstado(m)==='vencido'?'c-bad':MEST[m.estado]?.c||''),esc(fmtD(m.fechaProg))])))}${tabla('preventivos','Mantenimientos preventivos · próximas 4 semanas','planes',['Mantenimiento','Plan (frecuencia)','Fecha'],D.P.map(p=>fila(p.act,p.id,[esc(p.nombre),esc(p.plan+(p.frecuencia?' · '+p.frecuencia+' meses':'')),esc(fmtD(p.fecha))])))}${tabla('ordenes','Órdenes de compra y servicio por atender','ordenesCompra',['Orden','Qué se pide','Qué falta','Desde'],D.O.map(o=>fila('ocVer',o.id,[esc(o.clase+' · '+(o.numero||'Sin número')),esc((o.items||[]).map(i=>i.descripcion).join(' · ')),chip(o.estado==='borrador'?'Aprobar':o.clase==='OC'?'Recibir':'Dar conformidad',o.estado==='borrador'?'':'c-warn'),esc(fmtD(o.tAprob||o.t||o.fecha))])))}${tabla('fallas','Fallas e incidencias abiertas','fallas',['Falla','Qué pasa','Dónde','Estado'],D.F.map(f=>fila('fSeguimiento',f.id,[esc(f.id),esc(f.texto),esc(f.espacioId?espacioNombre(f.espacioId):fallaObjetivos(f).map(id=>{const b=S.data.bienes[id]||S.data.equipos[id];return b?ubic(b)||ubicEq(b)||b.nombre:id;}).join(' · ')),fallaEtiquetas(f)])))}</div></div>`;
 }
 
 function invAcciones(t){const abierta=t.estado==='abierta';return `<div class="row">${abierta&&!S.readonly?'<button class="btn primary" data-act="tExcelImportar">Subir V3 llena</button>':''}<details class="menu right"><summary class="btn">Más ▾</summary><div class="menu-list"><button class="mi" role="menuitem" data-act="tExcelPlantilla">Descargar V3 en blanco</button><button class="mi" role="menuitem" data-act="tExcelConsol">Exportar resultados</button>${S.admin&&!S.readonly?`${Object.keys(t.crEstados||{}).filter(c=>estadoCR(t,c)==='cerrada').map(cr=>`<button class="mi" role="menuitem" data-act="anReabrir" data-id="${esc(cr)}">Reabrir ${esc(nombreCR(cr))}</button>`).join('')}<button class="mi" role="menuitem" data-act="tNueva">Nueva toma</button>${esAnual(t)?'<button class="mi" role="menuitem" data-act="anIncorporar">Incorporar bien / asignar CR…</button><button class="mi" role="menuitem" data-act="anFinalizar">Finalizar año</button>':'<button class="mi" role="menuitem" data-act="tCerrar">Cerrar toma</button>'}<button class="mi danger" role="menuitem" data-act="tEliminar">Eliminar toma…</button>`:''}<button class="mi" data-ui="otrasTomas">Otras tomas</button>${!S.readonly?'<button class="mi" role="menuitem" data-act="tRegistrarIDs">Registrar IDs por rango…</button>':''}</div></details></div>`;}
@@ -4607,7 +5044,7 @@ function prepararFilasUI(main){UI_FILAS.clear();let n=0,tablaIndice=0;const mapa
 function presentarPantalla(){const main=$('#main');main.dataset.vista=S.view;if(S.mode==='local'&&$('#umenu')?.dataset.usuarioUI!==[S.me,S.myName,S.admin,S.readonly].join('|')){userMenu();$('#umenu').dataset.usuarioUI=[S.me,S.myName,S.admin,S.readonly].join('|');}menuLateral();barraRutaUI();ocultarNetoUI(main);main.querySelectorAll('a[href^="#"]').forEach(a=>{const v=a.hash.slice(1);if(RUTAS[v])a.href='#'+RUTAS[v];});
  const grupo=grupoDe(S.view),nombre=NAVG[grupo].v.find(([v])=>v===S.view)?.[1]||'Áreas',title=document.createElement('div');title.className='v2-title';title.innerHTML=`<p>${S.view==='resumen'?'Inicio':NAVG[grupo].l+' ›'}</p><h2>${nombre}</h2>`;
  if(S.view==='espacios'){const tabs=document.createElement('div');tabs.className='v2-tabs espacio-vistas';tabs.innerHTML=`<a class="btn ${S.espVista!=='planos'?'primary':''}" href="#${RUTAS.espacios}">Espacios</a><a class="btn ${S.espVista==='planos'?'primary':''}" href="#${RUTAS.planos}">Planos</a>`;title.append(tabs);}
- if(S.view==='resumen'){const hora=Number(new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',hour:'numeric',hourCycle:'h23'}).format(new Date()));title.innerHTML=`<div><h2>${hora>=6&&hora<12?'Buenos días':hora>=12&&hora<19?'Buenas tardes':'Buenas noches'}, ${esc((S.myName||'').split(' ')[0]||'bienvenido')}</h2><p>${esc(new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',weekday:'long',day:'numeric',month:'long'}).format(new Date()))} · esto es lo que requiere atención</p></div><div class="row">${!S.readonly?'<button class="btn" data-act="fReportar">+ Reportar falla</button><button class="btn primary" data-act="mNuevo">+ Nueva orden de trabajo</button>':''}</div>`;title.classList.add('inicio-saludo');main.prepend(title);main.querySelectorAll(':scope > .banner').forEach(b=>{if(S.mode==='local')b.hidden=true;});return;}
+ if(S.view==='resumen'){const hora=Number(new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',hour:'numeric',hourCycle:'h23'}).format(new Date()));title.innerHTML=`<div><h2>${hora>=6&&hora<12?'Buenos días':hora>=12&&hora<19?'Buenas tardes':'Buenas noches'}, ${esc((S.myName||'').split(' ')[0]||'bienvenido')}</h2><p>${esc(new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',weekday:'long',day:'numeric',month:'long'}).format(new Date()))} · esto es lo que requiere atención</p></div><div class="row">${!S.readonly?'<button class="btn" data-act="fReportar">+ Registrar incidencia</button><button class="btn primary" data-act="mNuevo">+ Nueva orden de trabajo</button>':''}</div>`;title.classList.add('inicio-saludo');main.prepend(title);main.querySelectorAll(':scope > .banner').forEach(b=>{if(S.mode==='local')b.hidden=true;});return;}
  const content=document.createElement('div');content.className='v2-content';content.append(...main.childNodes);main.append(title,content);
  const oldTitle=content.querySelector('h2'),head=oldTitle?.closest('.row')||oldTitle;oldTitle?.remove();
  if(!S.admin&&['usuarios','listas','contratos'].includes(S.view))return;
@@ -4619,7 +5056,7 @@ function presentarPantalla(){const main=$('#main');main.dataset.vista=S.view;if(
  const candidatos=[...content.querySelectorAll('button[data-act]')].filter(b=>!b.closest('table,article[data-falla],.kcard,.list,.v2-info,.cr-lista')&&!b.closest('details[data-esp-piso]'));
  if(S.view==='mantenimientos'&&!candidatos.some(b=>b.dataset.act==='mNuevo')&&!S.readonly){const b=document.createElement('button');b.className='btn primary ro-hide';b.dataset.act='mNuevo';b.textContent='+ Programar mantenimiento';content.prepend(b);candidatos.push(b);}
  const primary=candidatos.find(b=>b.dataset.act===prioridad)||candidatos.find(b=>b.classList.contains('primary')&&!b.closest('[role=group],[role=tablist]'));
- if(primary){bar.prepend(primary);primary.classList.add('primary');if(['nuevoExistente','fReportar','ocNueva'].includes(primary.dataset.act))primary.textContent={nuevoExistente:'+ Nuevo bien',fReportar:'+ Reportar falla',ocNueva:'+ Nueva orden'}[primary.dataset.act];const sep=document.createElement('span');sep.className='v2-separator';primary.after(sep);}
+ if(primary){bar.prepend(primary);primary.classList.add('primary');if(['nuevoExistente','fReportar','ocNueva'].includes(primary.dataset.act))primary.textContent={nuevoExistente:'+ Nuevo bien',fReportar:'+ Registrar incidencia',ocNueva:'+ Nueva orden'}[primary.dataset.act];const sep=document.createElement('span');sep.className='v2-separator';primary.after(sep);}
  const search=content.querySelector('#q,#pr-q,#pe-q,#esp-q,input[type=search],input.search');if(search&&!search.closest('table')){const parent=search.closest('label');bar.insertBefore(search,menu);search.classList.add('v2-search');search.setAttribute('aria-label',search.getAttribute('aria-label')||'Buscar en '+nombre);if(parent&&!parent.children.length)parent.remove();}
  if(!search){const q=document.createElement('input');q.type='search';q.className='inp v2-search';q.placeholder='Buscar en '+nombre.toLowerCase()+'…';q.setAttribute('aria-label','Buscar en '+nombre);q.value=S.busquedaVista?.[S.view]||'';q.dataset.busquedaVista=S.view;bar.insertBefore(q,menu);}
  for(const sel of [...content.querySelectorAll('select')].filter(e=>!e.closest('table,.v2-info')&&!e.id.startsWith('t-'))){const lab=document.createElement('label');lab.textContent=(sel.getAttribute('aria-label')||sel.closest('label')?.firstChild?.textContent||'Filtro').trim()+': ';lab.append(sel);bar.insertBefore(lab,menu);}
@@ -4666,7 +5103,7 @@ function presentarFicha(id,b){const d=$('#drawer'),body=d.querySelector('.dr-b')
 }
 function accionPresentacionUI(act,id,el){if(S.readonly&&!RO_OK.includes(act)){toast('Tienes acceso de solo lectura.');return;}return ACT[act]?.(id,el);}
 function abrirRegistroUI(key){const r=UI_FILAS.get(key);if(!r)return;S.filaFocoUI=key;if(r.act==='openBien')return openBien(r.id);if(r.act==='v2Sistema')return abrirSistemaUI(r.id);
- if(['arVer','peVer','espVer','ocVer','viVer','fVerOT','fSeguimiento'].includes(r.act)){accionPresentacionUI(r.act,r.id);const body=$('#modal .m-b');if(body&&r.extra){const extra=document.createElement('div');extra.innerHTML=r.extra;body.prepend(extra);}if(body&&r.actions){const a=document.createElement('div');a.className='row v2-record-actions';a.innerHTML=r.actions;body.prepend(a);presentarDialogoUI();}return;}
+ if(['arVer','peVer','espVer','ocVer','viVer','fVerOT','fSeguimiento'].includes(r.act)){accionPresentacionUI(r.act,r.id);const body=$('#modal .m-b');if(body&&r.extra){const extra=document.createElement('div');extra.innerHTML=r.extra;body.prepend(extra);}if(body&&r.actions&&r.act!=='fSeguimiento'){const a=document.createElement('div');a.className='row v2-record-actions';a.innerHTML=r.actions;body.prepend(a);presentarDialogoUI();}return;}
  openForm({title:r.title||'Registro',fields:[],note:`<fieldset class="v2-block"><legend>${esc(NAVG[grupoDe(S.view)].v.find(([v])=>v===S.view)?.[1]||'Datos')}</legend><dl class="kv">${r.datos.map(x=>`<div><dt>${esc(x.l)}</dt><dd>${x.html}</dd></div>`).join('')}</dl></fieldset><div class="row v2-record-actions">${r.actions}</div>`,ok:'Cerrar',submit:()=>{}});formCtx.lectura=true;presentarDialogoUI();
 }
 function abrirSistemaUI(id){if(!UI_NAV.applying)return abrirFichaRutaUI('sistemas',id);const anterior=S.sisSel;S.sisSel=id;const html=vSistema(id);S.sisSel=anterior;openForm({title:sisNombre({id,...S.data.sistemas[id]}),fields:[],note:html,ok:'Cerrar',submit:()=>{}});formCtx.lectura=true;presentarDialogoUI();}
@@ -4714,18 +5151,27 @@ const GUIAS_UI = {
   ]
  ],
  "fallas": [
-  [
-   "Reportar y atender una falla",
-   [
-    "Pulsa Reportar falla; elige bienes o equipos, o un espacio activo.",
-    "Agrega los bienes o equipos al reporte, o elige el espacio; describe el problema y revisa prioridad y plazo.",
-    "Si falta un bien, usa Registrar bien; el administrador también puede Crear espacio. Al volver se conserva el reporte.",
-    "Guarda el reporte. El administrador lo acepta para crear las OT correctivas, o lo descarta con motivo.",
-    "En Seguimiento abre cada OT para iniciar, completar el trabajo y guardar su resultado.",
-    "El administrador puede crear una OS desde la falla; revisa el borrador antes de aprobar.",
-    "Tras recibir el servicio, registra la conformidad de la OS y confirma el acta firmada."
-   ]
-  ]
+  ["Registrar el hecho",[
+   "Pulsa Registrar incidencia y elige bienes/equipos, un espacio o un elemento no registrado.",
+   "Describe el hecho y su ubicación. Sin ambiente, completa la ubicación descriptiva; se marca provisional.",
+   "Revisa prioridad y plazo de solución: 2/7/30 días son sugerencias editables de la app. Crítica exige una fecha sin sugerencia.",
+   "Guarda. Si es crítica, registra las medidas inmediatas antes de evaluar; no generan OT, OS ni gasto.",
+   "Registra la primera respuesta cuando exista una actuación de atención; su fecha es distinta de evaluación, medidas y plazo."
+  ]],
+  ["Evaluar y preparar",[
+   "El administrador abre Evaluar incidencia y registra diagnóstico y si procede intervenir.",
+   "Completa ejecutor, cobertura, garantía y necesidad de autorización; cita proveedor y contrato vigentes cuando corresponda.",
+   "La app fuerza autorización por proveedor fuera de contrato o por costo interno mayor que cero; no se puede quitar en N2.",
+   "Si no procede, descarta con motivo o señala otra incidencia como duplicada.",
+   "Preparar intervención conserva la planificación sin emitir órdenes. Si requiere autorización, se muestra no emitible y la autorización se registra en la fase siguiente."
+  ]],
+  ["Emitir y consultar el expediente",[
+   "Solo desde Evaluada, si procede y no requiere autorización, usa Emitir OT. Antes identifica al menos un espacio de ubicación.",
+   "En Intervenciones consulta las OT, agrega otra OT o crea una OS enlazada. Las funciones vuelven a validar la incidencia al guardar.",
+   "Atendida se calcula desde las OT; la verificación y el cierre se registran en la fase siguiente.",
+   "En Evidencia agrega referencias https, sin subir archivos. El administrador puede anular con motivo; el original permanece visible.",
+   "En Historial consulta autor, hora del servidor y valores anteriores/nuevos. Los datos antiguos se señalan como reconstruidos; no se inventan eventos."
+  ]]
  ],
  "sistemas": [
   [
@@ -6276,7 +6722,7 @@ const NOTAS_FORM_UI = {
  "ppEditar": "Guarda el plan; las nuevas OT se crean desde Generar programación.",
  "ppGenerar": "Prepara las visitas y OT propuestas; solo se crean al confirmar la vista previa.",
  "fReportar": "Guarda el reporte y sus objetivos; el administrador deberá aceptarlo para crear las OT.",
- "fAceptar": "Al confirmar, acepta la falla y crea una OT correctiva por cada objetivo.",
+ "fAceptar": "Emite las OT desde Evaluada solo si procede y no requiere autorización. Revalida objetivos, ubicación y referencias en la misma transacción.",
  "fNuevaOT": "Crea otra OT enlazada a esta falla para continuar su atención.",
  "fSeguimiento": "Consulta los objetivos de la falla y sus OT y OS enlazadas; cerrar no guarda cambios.",
  "fVerOT": "Consulta el estado y el trabajo de esta OT; sus acciones abren otra ventana.",
@@ -6329,7 +6775,7 @@ function ayudarFormularioUI(o,act){
  });
  // La nota existente contiene advertencias, tablas y acciones: se conserva completa.
  const texto=o.title==='Crear espacio: elige dónde'?'Elige dónde crear el espacio. Continuar abre el alta existente; el reporte de falla aún no se guarda.':NOTAS_FORM_UI[act]||(fields.length?'Completa los datos de esta ventana y confirma para guardar el cambio indicado.':'Consulta los datos y las acciones disponibles; cerrar no guarda cambios.');
- const note='<p class="nota-ayuda-ui">'+esc(texto)+'</p>'+(o.note||'');
+ const note='<p class="nota-ayuda-ui">'+esc(texto)+'</p>'+((act==='nuevoExistente'&&o.note==='Para bienes que ya están en uso y aún no figuran en el registro.')?'':(o.note||''));
  return {...o,fields,note};
 }
 function ponerAyudaControlUI(el,texto){
@@ -6404,7 +6850,7 @@ function restaurarVentanaUI(guardada=false){
   // Las fichas se construyen con el estado actual; los formularios mantienen sus nodos y escuchas.
   if(padre.sesion.ficha&&UI_NAV.record&&location.hash===padre.sesion.hash){const anterior=UI_NAV.applying;UI_NAV.applying=true;UI_NAV.pendingRecord=true;try{doRender();abrirRegistroRutaActualUI();}finally{UI_NAV.applying=anterior;}}
   if(!m.open)m.showModal();m.querySelector('#mok')?.removeAttribute('disabled');
-  if(padre.resultado?.guardada&&padre.resultado.id){const r=padre.resultado;if(r.tipo==='bien'){if(!S.fDraft.includes(r.id))S.fDraft.push(r.id);fallaSeleccionPintar();}else{const select=$('#ff-espacioId');if(select&&!select.querySelector(`option[value="${CSS.escape(r.id)}"]`))select.add(new Option(espacioNombre(r.id),r.id));if(select)select.value=r.id;}}
+  if(padre.resultado?.guardada&&padre.resultado.id){const r=padre.resultado;if(r.tipo==='bien'){if(!S.fDraft.includes(r.id))S.fDraft.push(r.id);fallaSeleccionPintar();}else{const select=$('#ff-espacioId');if(select&&!select.querySelector(`option[value="${CSS.escape(r.id)}"]`))select.add(new Option(espacioNombre(r.id),r.id));if(select){select.value=r.id;select.dispatchEvent(new Event('change',{bubbles:true}));}}}
   aplicarPermisos();presentarDialogoUI();if(m.querySelector('.m-b'))m.querySelector('.m-b').scrollTop=padre.scroll;
   if(padre.foco?.isConnected)padre.foco.focus({preventScroll:true});else m.querySelector('.inp,button')?.focus({preventScroll:true});
  }finally{v.restaurando=false;}
