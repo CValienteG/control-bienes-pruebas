@@ -668,6 +668,60 @@ main#main[data-vista="resumen"]{overflow-y:auto}
 .v3-tabla-llaves td .btn[data-act=l1Ver]:hover{text-decoration:underline}
 .v3-tabla-llaves tr.v3-sel td{background:#fff7f0}
 .v3-ok{color:var(--ok);font-weight:600}
+.v3-panel-mas{display:block;padding:9px 14px;border-top:1px solid var(--line);font-size:13px;font-weight:600;text-align:right}
+/* ===== v3 · Equipos por sistema y ubicación ===== */
+.v3-equipos{display:flex;flex-direction:column;gap:12px}
+.v3-sedes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.v3-sede{display:flex;flex-direction:column;gap:2px;padding:9px 11px;color:var(--ink);text-decoration:none!important;min-width:0}
+.v3-sede b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}.v3-sede b small{font-size:12px;font-weight:500;color:var(--muted)}
+.v3-sede:hover{border-color:#cfc6bc}.v3-sede.on{border-color:var(--accent);background:#fff7f0}.v3-sede.vacia b{color:var(--muted)}
+.v3-alerta{color:var(--warn);font-weight:600}
+.v3-eq-grid{display:grid;grid-template-columns:220px minmax(0,1fr) 320px;gap:12px;align-items:start}
+@media(max-width:1180px){.v3-eq-grid{grid-template-columns:minmax(0,1fr)}.v3-arbol{position:static;max-height:none}}
+.v3-arbol{padding:10px;font-size:13px;position:sticky;top:8px;max-height:calc(100vh - 120px);overflow:auto}
+.v3-arbol-t{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:2px 6px 8px}
+.v3-arbol-item{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;color:#3d352e!important;text-decoration:none!important;min-width:0}
+.v3-arbol-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.v3-arbol-item small{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.v3-arbol-item:hover{background:var(--bg)}.v3-arbol-item.on{background:#fff0e3;color:#7a3000!important;font-weight:600}
+.v3-arbol-item.alerta{color:var(--warn)!important;font-weight:600}
+.v3-arbol details>summary{list-style:none;display:flex;align-items:center;cursor:pointer}.v3-arbol details>summary::-webkit-details-marker{display:none}
+.v3-arbol details>summary::before{content:'▸';width:12px;color:var(--muted);font-size:11px}.v3-arbol details[open]>summary::before{content:'▾'}
+.v3-arbol details>summary>.v3-arbol-item{flex:1}
+.v3-arbol-hijos{padding-left:12px}.v3-arbol-sep{height:1px;background:#f0ece7;margin:6px 0}
+.v3-eq-lista{overflow:hidden;min-width:0}
+.v3-eq-vistas{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.v3-eq-barra{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.v3-eq-barra label{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.v3-eq-barra select{height:32px;field-sizing:content;min-width:90px;max-width:200px}
+.v3-eq-buscar{flex:1 1 200px}.v3-eq-buscar input{width:100%;height:32px}
+.v3-eq-lista .v3-seleccion{margin:8px 12px}
+.v3-eq-lista .tbl-wrap{max-height:calc(100vh - 230px);overflow:auto}
+.v2-content table.v3-tabla-eq{table-layout:fixed;width:100%;min-width:0}
+.v3-tabla-eq th:has(>input){width:34px}.v3-tabla-eq th:nth-child(2){width:132px}.v3-tabla-eq th:nth-child(4){width:24%}.v3-tabla-eq th:nth-child(5){width:98px}.v3-tabla-eq th:last-child{width:126px}
+.v3-tabla-eq td{vertical-align:middle;overflow:hidden;text-overflow:ellipsis}
+.v3-tabla-eq td .v3-celda b,.v3-tabla-eq td .v3-celda small,.v3-tabla-eq .v3-ub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v3-eq-ubmini{display:none!important;color:var(--warn)}.v3-tabla-eq tr[data-eq]{cursor:pointer}.v3-tabla-eq tr[data-eq]:hover td{background:#faf8f5}
+.v3-tabla-eq tr.v3-sel td{background:#fff7f0}.v3-tabla-eq tr.v3-marcado td{background:#fffaf5}
+.v3-tabla-eq .v3-eq-cod{font-weight:600;color:var(--ink);padding:0;height:auto;border:0;background:none}
+.v3-eq-previa{position:sticky;top:8px;overflow:hidden}
+.v3-eq-previa.vacia{padding:16px;font-size:13px}
+.v3-eq-previa-h{padding:12px 14px;border-bottom:1px solid var(--line)}
+.v3-eq-codigo{font-size:18px;font-weight:700;letter-spacing:.01em}
+.v3-eq-previa-b{padding:12px 14px;display:flex;flex-direction:column;gap:12px;font-size:13px}
+.v3-lbl{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.v3-eq-plano{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:6px}
+.v3-eq-plano .plano{max-height:200px}
+.v3-eq-datos{display:grid;grid-template-columns:104px 1fr;gap:6px 10px;margin:0}
+.v3-eq-datos dt{color:var(--muted);font-size:12.5px}.v3-eq-datos dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.v3-etiqueta{border:1.5px dashed #c9c0b6;border-radius:8px;padding:10px 12px;background:#fff}
+.v3-etiqueta-org{font-size:10px;letter-spacing:.06em;color:var(--muted)}.v3-etiqueta-cod{font-size:22px;font-weight:700;margin:2px 0}.v3-etiqueta-pie{font-size:11px;color:#4a423b}
+.v3-eq-acc{display:flex;gap:8px;flex-wrap:wrap}.v3-eq-acc .btn{flex:1 1 auto;justify-content:center}
+.v3-catalogo{padding:10px 14px;font-size:13px}.v3-catalogo>summary{cursor:pointer;font-weight:600}
+.v3-sis-eq .nm{font-weight:600}.v3-sis-eq .small,.v3-sis-ub{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:1300px){.v3-sedes{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1500px){.v3-eq-grid{grid-template-columns:188px minmax(0,1fr) 280px}
+ .v3-tabla-eq th:nth-child(2){width:128px}.v3-tabla-eq th:last-child{width:112px}.v3-eq-ubmini{display:block!important}}
 .v3-grupo{display:contents}
 .v2-tabs.espacio-vistas{display:inline-flex;gap:6px;margin-top:8px}
 .v2-tabs.espacio-vistas .btn{height:30px;border-radius:999px;padding:0 12px;font-weight:500;background:var(--surface);border:1px solid var(--line);color:#4a423b}
@@ -951,6 +1005,7 @@ async function guardarEdicionFicha(id,campos,motivo,esperada){
  return transaccionCR([`bienes/${id}`],([b])=>{
   exigirEscritura();if(!b)throw new Error('La ficha ya no existe.');permisoDocumento('bienes',id,campos);
   if(campos.codigo!==undefined&&campos.codigo!==b.codigo)throw new Error('El código ADM es inmutable.');
+  if(campos.nombre!==undefined&&String(campos.nombre).trim()!==String(b.nombre||'').trim()){if(!S.admin)throw new Error('Solo el Administrador cambia el nombre del bien.');campos.nombre=String(campos.nombre).trim();if(!campos.nombre)throw new Error('Escribe el nombre del bien.');if(b.nombreContable==null)campos.nombreContable=String(b.nombre||'');}else delete campos.nombreContable;
   const cambios=Object.keys(campos).filter(k=>JSON.stringify(campos[k]??'')!==JSON.stringify(esperada[k]??''));
   if(cambios.some(k=>JSON.stringify(b[k]??'')!==JSON.stringify(esperada[k]??'')))throw new Error('Otra persona cambió la ficha. Ábrela de nuevo antes de guardar.');
   if(!cambios.length)return {};
@@ -1249,7 +1304,7 @@ function filtered(){
     if(f.verif && verif(b)!==f.verif) return false;
     if(f.cond==='malos'){ if(!(b.condicion==='Malo'||b.oper==='Inoperativo')) return false; }
     else if(f.cond && b.condicion!==f.cond) return false;
-    if(q){ const s=norm([b.idEtq!=null?'ID '+b.idEtq:'',b.codigo,b.codCont,b.nombre,agrupador(b),b.marca,b.modelo,b.serie,b.responsable,b.area,ubic(b),b.categoria,b.refDoc].join(' ')); if(!q.split(/\s+/).every(w=>s.includes(w))) return false; }
+    if(q){ const s=norm([b.idEtq!=null?'ID '+b.idEtq:'',b.codigo,b.codCont,b.nombre,b.nombreContable,agrupador(b),b.marca,b.modelo,b.serie,b.responsable,b.area,ubic(b),b.categoria,b.refDoc].join(' ')); if(!q.split(/\s+/).every(w=>s.includes(w))) return false; }
     return true;
   }).sort(ordenBienes());
 }
@@ -1496,7 +1551,7 @@ function vToma(id){
   const cnt={pendientes:0,verificados:0,conciliar:0,todos:L.length}; L.forEach(x=>{ const r=resOf(x); if(r==='Pendiente') cnt.pendientes++; else cnt.verificados++; if(r==='Por conciliar') cnt.conciliar++; });
   if(S.tf==='pendientes') L=L.filter(x=>resOf(x)==='Pendiente'); else if(S.tf==='verificados') L=L.filter(x=>resOf(x)!=='Pendiente'); else if(S.tf==='conciliar') L=L.filter(x=>resOf(x)==='Por conciliar'); else if(S.tf==='nol') L=L.filter(x=>resOf(x)==='No localizado');
   if(S.tAmb) L=L.filter(x=>((x.c&&x.c.amb)||x.b.amb)===S.tAmb);
-  const q=norm(S.tq); if(q) L=L.filter(x=>{ const b=x.b; const s=norm([b.idEtq!=null?'ID '+b.idEtq:'',b.codigo,b.codCont,b.nombre,agrupador(b),grupoNombre(grupoId(b)),b.marca,b.modelo,b.serie,b.area,b.refDoc,x.c?.ambiente,x.c?.cu].join(' ')); return q.split(/\s+/).every(w=>s.includes(w)); });
+  const q=norm(S.tq); if(q) L=L.filter(x=>{ const b=x.b; const s=norm([b.idEtq!=null?'ID '+b.idEtq:'',b.codigo,b.codCont,b.nombre,b.nombreContable,agrupador(b),grupoNombre(grupoId(b)),b.marca,b.modelo,b.serie,b.area,b.refDoc,x.c?.ambiente,x.c?.cu].join(' ')); return q.split(/\s+/).every(w=>s.includes(w)); });
   L.sort((a,b)=>(a.b.codigo||'').localeCompare(b.b.codigo||'','es',{numeric:true}));
   const shown=L.slice(0,S.tlim);
   const dl=(id,arr)=>`<datalist id="${id}">${arr.map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`;
@@ -1630,7 +1685,7 @@ function modalProgress(txt){ const e=$('#mextra'); if(e) e.innerHTML=`<div class
 
 /* ---------- Acciones de ciclo de vida ---------- */
 const F = {
-  nombre:(v)=>({k:'nombre',l:'Descripción del bien',req:true,v,full:true,ph:'Ej.: Estante de metal 2.70 m'}),
+  nombre:(v)=>({k:'nombre',l:'Nombre del bien',req:true,v,full:true,ph:'Ej.: Estante de metal 2.70 m',help:'Nombre de uso diario. Solo el Administrador lo cambia; el nombre de la lista contable se conserva en «Datos contables».'}),
   tipo:(v)=>({k:'tipo',l:'Tipo',t:'select',opts:[['AF','Activo fijo'],['BM','Bien menor']],v:v||'AF',req:true,help:'Bien menor: de poco valor (hasta 1/4 de UIT) o vida útil corta; se controla igual.'}),
   categoria:(v)=>({k:'categoria',l:'Categoría',v,list:'categoria',ph:'MUEBLES, EQUIPOS, VEHICULOS…'}),
   area:(v,req)=>({k:'area',l:'Área (CR)',v,list:'area',req}),
@@ -1642,6 +1697,7 @@ const F = {
   oper:(v)=>({k:'oper',l:'Operatividad',t:'select',opts:OPER,v:v||'Operativo',req:true}),
   marca:(v)=>({k:'marca',l:'Marca',v,list:'marca'}), modelo:(v)=>({k:'modelo',l:'Modelo',v}), serie:(v)=>({k:'serie',l:'N.º de serie / placa',v}),
 };
+const nombreContableDe=b=>String(b?.nombreContable||b?.nombre||'');
 const ubF = (b={},req) => [F.sede(b.sede,req), F.piso(b.piso), F.ambiente(b.ambiente)];
 async function crearBien(data, evento, id){ id=id||uid(); await put('bienes', id, {...data, creado:nowIso(), act:nowIso(), hist:[evento]}); return id; }
 function codeTaken(code, exceptId){ const c=String(code).trim().toUpperCase(); return bienes().some(b=>b.id!==exceptId && (b.codigo||'').toUpperCase()===c); }
@@ -1724,7 +1780,7 @@ const ACT = {
   editar(id){ const b=S.data.bienes[id]; const conCod=!['requerimiento','aprobado','recibido','rechazado'].includes(b.etapa);
     const fields=[F.nombre(b.nombre), F.tipo(b.tipo), ...(conCod?[{k:'codigo',l:'Código ADM / patrimonial',v:b.codigo,req:true}]:[]), {k:'codCont',l:'Código contable',v:b.codCont}, ...(S.admin?[{k:'motivoCodigo',l:'Motivo de la corrección del código contable',t:'textarea',full:true,help:'Obligatorio si cambias el código contable.'}]:[]), F.categoria(b.categoria), F.marca(b.marca), F.modelo(b.modelo), F.serie(b.serie), {k:'valorHist',l:'Valor histórico (S/)',t:'number',v:b.valorHist}, {k:'valorNeto',l:'Valor neto (S/)',t:'number',v:b.valorNeto}, {k:'obs',l:'Observaciones',t:'textarea',full:true,v:b.obs}];
     openForm({title:'Editar ficha', note:`${b.idEtq!=null?`ID ${esc(b.idEtq)}: el ID de etiqueta y el código ADM son inmutables.<br>`:''}El código contable puede corregirlo un administrador con motivo e historial. Para cambiar ubicación, custodio o estado usa sus acciones, así quedan en el historial. <button type="button" class="btn sm danger" data-act="eliminar" data-id="${esc(id)}" style="margin-left:6px">Eliminar registro</button>`, fields,
-      submit:async v=>{const motivo=v.motivoCodigo||'';delete v.motivoCodigo;await guardarEdicionFicha(id,v,motivo,b);toast('Ficha actualizada.');} });$('#ff-codigo')?.setAttribute('readonly','');if(!S.admin)$('#ff-codCont')?.setAttribute('readonly',''); },
+      submit:async v=>{const motivo=v.motivoCodigo||'';delete v.motivoCodigo;await guardarEdicionFicha(id,v,motivo,b);toast('Ficha actualizada.');} });$('#ff-codigo')?.setAttribute('readonly','');if(!S.admin){$('#ff-codCont')?.setAttribute('readonly','');$('#ff-nombre')?.setAttribute('readonly','');} },
   registroDuplicado(id){exigirAdmin();const b=S.data.bienes[id],activo=!esRegistroDuplicado(b);openForm({title:activo?'Marcar como registro duplicado':'Desmarcar registro duplicado',note:activo?'El bien quedará Por conciliar en las tomas abiertas que lo incluyen. Al cerrar su CR figurará en Hallazgos con propuesta de baja como duplicado. No se da de baja automáticamente. Las tomas y actas ya cerradas se conservan.':'Se retira la propuesta de baja como duplicado. Los conteos quedan Por conciliar para revisar y confirmar su resultado; no se recuperan verificaciones anteriores automáticamente.',fields:[{k:'motivo',l:'Motivo',t:'textarea',req:true,full:true}],ok:activo?'Marcar registro duplicado':'Desmarcar registro duplicado',submit:async v=>{await cambiarRegistroDuplicado(id,activo,v.motivo,structuredClone(b.registroDuplicado||null));toast(activo?'Registro duplicado marcado.':'Registro duplicado desmarcado.');}}); },
 
   eliminar(id){ const b=S.data.bienes[id]; confirmBox('Eliminar registro', `Se eliminará “${bienLabel(b)}” y su historial. Úsalo solo para registros creados por error; para bienes reales usa “Solicitar baja”.`, 'Eliminar', async ()=>{ const ms=mants().filter(m=>!m.espacioId&&m.bienId===id); for(const m of ms) await del('mantenimientos',m.id); await del('bienes',id); closeBien(); toast('Registro eliminado.'); }); },
@@ -1845,14 +1901,14 @@ const SIS = {
   TELE:{n:'Telecomunicaciones', eq:{CT:'Central telefónica',RK:'Rack de datos',SW:'Switch'}},
   AUDI:{n:'Audio y video de ambientes', eq:{SO:'Sonido de ambiente',PR:'Proyector fijo',PA:'Pantalla',IE:'Iluminación escénica'}},
 };
-const SEDES = {LIM:{n:'Sede Central Lima', zonas:['Almacenes','Centro Cultural de la Biblia (CCB)']}};
+const SEDES = {LIM:{n:'Sede Central Lima', zonas:['Almacenes','Centro Cultural de la Biblia (CCB)']}, PIU:{n:'Sucursal Piura',zonas:[]}, TRU:{n:'Sucursal Trujillo',zonas:[]}, HYO:{n:'Sucursal Huancayo',zonas:[]}, AQP:{n:'Sucursal Arequipa',zonas:[]}, JUL:{n:'Sucursal Juliaca',zonas:[]}, CUZ:{n:'Sucursal Cusco',zonas:[]}};
 const SEDE_STD = ['Sede Central Lima · Almacenes','Sede Central Lima · CCB','Sala de ventas Arequipa','Sala de ventas Huancayo','Sala de ventas Juliaca','Sala de ventas Piura','Sala de ventas Trujillo'];
 const eqTipos = t => ({...(SIS[t]?.eq||{GN:'Equipo'}), CJ:'Conjunto por desglosar'});
 const EST_C = {'Operativo':'c-ok','Operativo parcial':'c-warn','Inoperativo':'c-bad','Por verificar':'','Sin equipos':''};
 const sistemas = () => Object.entries(S.data.sistemas||{}).map(([id,s])=>({id,...s}));
 const equipos = () => Object.entries(S.data.equipos||{}).map(([id,e])=>({id,...e}));
 const sisNombre = s => !s ? 'Sistema eliminado' : s.tipo==='OTRO' ? (s.nombre||'Otro sistema') : `${SIS[s.tipo]?.n||s.tipo} · ${SEDES[s.sede]?.n||s.sede}`;
-const ubicEq = e => [e.zona, e.piso&&('Piso '+e.piso), e.ambiente].filter(Boolean).join(' · ');
+const ubicEq = e => { const x=e?.espacioId&&S.data.espacios?.[e.espacioId]; return x&&!x._del ? espRuta({...x,id:e.espacioId}).join(' · ') : [e.zona, e.piso&&('Piso '+e.piso), e.ambiente].filter(Boolean).join(' · '); };
 const byCode = (a,b)=>(a.codigo||'').localeCompare(b.codigo||'','es',{numeric:true});
 function estadoDe(eqs){ if(!eqs.length) return 'Sin equipos'; const inop=eqs.filter(e=>e.oper==='Inoperativo').length; const np=eqs.filter(e=>!e.oper||e.oper==='No probado').length; if(inop) return inop===eqs.length?'Inoperativo':'Operativo parcial'; if(np) return 'Por verificar'; return 'Operativo'; }
 const estChip = est => chip(est, EST_C[est]??'');
@@ -1866,35 +1922,23 @@ async function crearEquipo(d, det, exclusivo=false){ const id=d.codigo,valor={op
 async function eqPatch(id, fields, evento){ const e=S.data.equipos[id]; if(!e) return; return patch('equipos', id, {...fields, act:nowIso(), hist:[...(e.hist||[]), evento]}); }
 function attachSug(inputId,key){ setTimeout(()=>{ const i=$('#'+inputId); if(!i) return; i.dataset.sug=key; i.setAttribute('autocomplete','off'); if(!i.parentElement.querySelector('.sug')) i.insertAdjacentHTML('afterend','<div class="sug" hidden></div>'); },0); }
 
-function vSistemas(){
-  if(S.sisSel && S.data.sistemas?.[S.sisSel]) return vSistema(S.sisSel);
-  const Sx=sistemas().sort((a,b)=>sisNombre(a).localeCompare(sisNombre(b),'es')); const E=equipos();
-  const card=s=>{ const eqs=E.filter(e=>e.sistemaId===s.id); const afs=new Set(eqs.map(e=>e.bienId).filter(Boolean)); const cj=eqs.filter(e=>e.tipoEq==='CJ').length; const est=estadoDe(eqs);
-    const ok=eqs.filter(e=>['Operativo','No aplica'].includes(e.oper)).length, bad=eqs.filter(e=>e.oper==='Inoperativo').length, tot=Math.max(1,eqs.length);
-    return `<button class="kcard sis" data-act="openSis" data-id="${esc(s.id)}"><div class="row between"><span class="mono small muted">${esc(s.id)}</span>${estChip(est)}</div><div class="nm">${esc(sisNombre(s))}</div><div class="sbar" title="${ok} operativos · ${bad} inoperativos · ${eqs.length-ok-bad} sin probar"><i style="width:${ok/tot*100}%;background:var(--ok)"></i><i style="width:${bad/tot*100}%;background:var(--bad)"></i></div><div class="meta num">${eqs.length} ${eqs.length===1?'equipo':'equipos'} · ${afs.size} AF${cj?` · ${cj} por desglosar`:''}</div></button>`; };
-  const faltan=Object.keys(SIS).filter(t=>!S.data.sistemas?.[`${t}-LIM`]);
-  return `<div class="row between"><h2>Sistemas y equipos</h2>${S.admin&&!S.readonly?'<div class="row"><button class="btn" data-act="eqPlantilla">Descargar plantilla</button><button class="btn primary" data-act="eqCargar">Cargar equipos</button></div>':''}${S.admin?'<button class="btn ro-hide" data-act="sCategorias">Categorías permitidas</button>':''}</div>
-  <p class="muted" style="margin:0;max-width:78ch">Agrupan los equipos instalados que dan servicio al edificio. Cada sistema sale de un catálogo fijo y existe una sola vez por sede; los bienes portátiles o de uso individual no forman parte de un sistema. El estado se calcula a partir de sus equipos.</p>
-  <div class="cols">${Sx.map(card).join('') || `<div class="empty">Aún no hay sistemas.</div>`}</div>
-  ${faltan.length||true?`<div class="card ro-hide"><div class="card-h"><h3>Catálogo · ${esc(SEDES.LIM.n)}</h3><span class="small muted">Tipos aún no creados</span></div><div class="row">${faltan.map(t=>`<button class="btn sm" data-act="sCrear" data-t="${t}">+ ${esc(SIS[t].n)}</button>`).join('')}${faltan.length?'':'<span class="small muted">Todos los tipos del catálogo ya están creados.</span>'}<button class="btn sm ghost" data-act="sOtro">Otro tipo (excepcional)…</button></div><p class="small muted" style="margin:10px 0 0">Las salas de ventas de provincia son locales alquilados: sus instalaciones las mantiene el arrendador, por eso no llevan sistemas.</p></div>`:''}`;
-}
 function vSistema(id){
   const s={id,...S.data.sistemas[id]}; const tipos=eqTipos(s.tipo);
   const eqs=equipos().filter(e=>e.sistemaId===id).sort(byCode); const est=estadoDe(eqs);
   const cnt=k=>eqs.filter(e=>(e.oper||'No probado')===k).length;
-  const rowOf=e=>{ const b=e.bienId?S.data.bienes[e.bienId]:null; const cj=e.tipoEq==='CJ';
-    return `<tr><td class="mono w">${esc(e.codigo)}</td><td class="w"><div class="nm">${esc(e.nombre)}${e.cantidad>1?` <span class="muted">× ${e.cantidad}</span>`:''}</div><div class="small muted">${esc(tipos[e.tipoEq]||e.tipoEq)}${[e.marca,e.modelo].filter(Boolean).length?' · '+esc([e.marca,e.modelo].filter(Boolean).join(' ')):''}${e.serie?` · S/N <span class="mono">${esc(e.serie)}</span>`:''}${e.capacidad?' · '+esc(e.capacidad):''}</div>${(e.componentes||[]).length?`<div class="small muted">Componentes: ${esc(e.componentes.join(', '))}</div>`:''}</td>
-      <td class="hide-sm">${esc(ubicEq(e)||'Por confirmar')}</td>
-      <td data-l="AF de respaldo">${b?`<button class="btn link mono" data-act="openBien" data-id="${esc(e.bienId)}">${esc(afLabel(b))}</button><div class="small muted">${esc(b.codigo)}${!puedeSerSistema(b)?' · Categoría no habitual en sistemas':''}</div>`:'<span class="small muted">Sin AF</span>'}</td>
+  const rowOf=e=>{ const b=e.bienId?S.data.bienes[e.bienId]:null; const cj=e.tipoEq==='CJ'; const meta=[[e.marca,e.modelo].filter(Boolean).join(' '),e.capacidad,e.serie&&'S/N '+e.serie].filter(Boolean).join(' · ');
+    return `<tr><td class="mono w">${esc(e.codigo)}</td><td class="v3-sis-eq"><div class="nm">${esc(e.nombre)}${e.cantidad>1?` <span class="muted">× ${e.cantidad}</span>`:''}</div>${meta?`<div class="small muted">${esc(meta)}</div>`:''}</td>
+      <td class="hide-sm v3-sis-ub">${e.espacioId&&S.data.espacios?.[e.espacioId]?esc(eqUbicTexto(e)):cj?'<span class="muted">—</span>':'<span class="chip c-warn">Por ubicar</span>'}</td>
+      <td data-l="AF de respaldo">${b?`<button class="btn link mono" data-act="openBien" data-id="${esc(e.bienId)}">${esc(afLabel(b))}</button>${!puedeSerSistema(b)?'<div class="small muted">Categoría no habitual</div>':''}`:'<span class="small muted">Sin AF</span>'}</td>
       <td data-l="Estado"><div class="row" style="gap:4px">${operChip(e.oper||'No probado')}${e.condicion&&e.condicion!=='Por evaluar'?condChip(e.condicion):''}</div></td>
       <td class="w acts"><div class="row ro-hide" style="gap:4px;flex-wrap:nowrap">${cj?`<button class="btn sm primary" data-act="eDesglosar" data-id="${esc(e.id)}">Desglosar</button>`:`<button class="btn sm" data-act="eEstado" data-id="${esc(e.id)}">Estado</button>`}<button class="btn sm ghost" data-act="eEditar" data-id="${esc(e.id)}">Editar</button></div></td></tr>`; };
   const grp={}; eqs.forEach(e=>(grp[e.tipoEq] ||= []).push(e));
   const rows=Object.keys(grp).sort((a,b)=>(a==='CJ')-(b==='CJ')||Object.keys(tipos).indexOf(a)-Object.keys(tipos).indexOf(b)).map(t=>`<tr class="grp"><td colspan="6">${esc(tipos[t]||t)} <span class="muted num">· ${grp[t].length}</span></td></tr>${grp[t].map(rowOf).join('')}`).join('');
   return `<div class="row"><button class="btn ghost" data-act="sVolver">← Todos los sistemas</button></div>
   <div class="row between"><div><div class="mono small muted">${esc(id)}</div><h2>${esc(sisNombre(s))}</h2><div class="small muted">${[s.proveedor&&'Mantenimiento: '+s.proveedor, s.resp&&'Responsable técnico: '+s.resp].filter(Boolean).map(esc).join(' · ')||'Sin proveedor ni responsable técnico registrados'}</div></div><div class="row ro-hide"><button class="btn" data-act="sDatos" data-id="${esc(id)}">Datos del sistema</button><button class="btn" data-act="eVincular" data-id="${esc(id)}">Vincular AF</button><button class="btn primary" data-act="eAgregar" data-id="${esc(id)}">Agregar equipos</button></div></div>
-  <div class="card"><div class="row between"><div class="row">${estChip(est)}<span class="small num">${eqs.length} equipos · ${cnt('Operativo')} operativos · ${cnt('Inoperativo')} inoperativos · ${cnt('No probado')} sin probar${eqs.some(e=>e.tipoEq==='CJ')?` · ${eqs.filter(e=>e.tipoEq==='CJ').length} conjuntos por desglosar`:''}</span></div><span class="small muted">${new Set(eqs.map(e=>e.bienId).filter(Boolean)).size} AF vinculados</span></div>${s.notas?`<p class="small" style="margin:8px 0 0">${esc(s.notas)}</p>`:''}</div>
+  <div class="card"><div class="row between"><div class="row">${estChip(est)}<span class="small num">${eqs.length} ${eqs.length===1?'equipo':'equipos'} · ${cnt('Operativo')} operativos · ${cnt('Inoperativo')} inoperativos · ${cnt('No probado')} sin probar${eqs.some(e=>e.tipoEq==='CJ')?` · ${eqs.filter(e=>e.tipoEq==='CJ').length} ${eqs.filter(e=>e.tipoEq==='CJ').length===1?'conjunto':'conjuntos'} por desglosar`:''} · ${eqs.filter(e=>e.tipoEq!=='CJ'&&!(e.espacioId&&S.data.espacios?.[e.espacioId])).length} por ubicar</span></div><span class="small muted">${new Set(eqs.map(e=>e.bienId).filter(Boolean)).size} AF vinculados</span></div>${s.notas?`<p class="small" style="margin:8px 0 0">${esc(s.notas)}</p>`:''}</div>
   <div class="card flush"><div class="tbl-wrap"><table class="stk"><thead><tr><th>Código</th><th>Equipo</th><th class="hide-sm">Ubicación</th><th>AF de respaldo</th><th>Estado</th><th></th></tr></thead><tbody>${rows||`<tr><td colspan="6" class="empty">Sin equipos. Vincula un AF o agrega equipos.</td></tr>`}</tbody></table></div></div>
-  <p class="small muted" style="margin:0">«Conjunto por desglosar»: un AF que agrupa varios equipos y todavía no tiene levantamiento técnico. Al desglosarlo, sus equipos quedan respaldados por el mismo AF.</p>`;
+  <p class="small muted" style="margin:0">«Conjunto por desglosar»: un AF que agrupa varios equipos y todavía no tiene levantamiento técnico. Al desglosarlo, sus equipos quedan respaldados por el mismo AF. Para ubicar, filtrar o imprimir etiquetas usa la lista de <a href="#" data-eq-lista="${esc(id)}">Equipos de ${esc(SIS[s.tipo]?.n||'este sistema')}</a>.</p>`;
 }
 /* Etapa 2.2: una sola regla para categorías admitidas en sistemas. */
 function puedeSerSistema(b){
@@ -1961,7 +2005,7 @@ const SIS_ACT = {
  sCategorias(){categoriasSistemasModal();},
   openSis(id){ S.sisSel=id; closeBien(); if(S.view!=='sistemas') location.hash='sistemas'; render(); window.scrollTo(0,0); },
   sVolver(){ S.sisSel=null; $('#modal').close(); render(); },
-  sCrear(_,el){ const t=el.dataset.t; const id=`${t}-LIM`; if(S.data.sistemas?.[id]) return SIS_ACT.openSis(id); put('sistemas',id,{tipo:t,sede:'LIM',creado:nowIso(),u:S.me||null}).then(()=>{ S.sisSel=id; render(); toast(`Sistema ${id} creado.`); }); },
+  sCrear(_,el){ const t=el.dataset.t, sede=SEDES[el.dataset.sede]?el.dataset.sede:'LIM'; const id=`${t}-${sede}`; if(S.data.sistemas?.[id]) return SIS_ACT.openSis(id); put('sistemas',id,{tipo:t,sede,creado:nowIso(),u:S.me||null}).then(()=>{ S.sisSel=id; render(); toast(`Sistema ${id} creado.`); }); },
   sOtro(){ openForm({title:'Crear sistema de otro tipo', note:'Úsalo solo si ninguno de los 10 tipos del catálogo corresponde. Si un tipo se repite, conviene agregarlo al catálogo.', fields:[{k:'nombre',l:'Nombre del sistema',req:true,full:true}, {k:'justif',l:'Por qué no encaja en el catálogo',t:'textarea',req:true,full:true}],
     submit:async v=>{ if(sistemas().some(s=>norm(sisNombre(s))===norm(v.nombre))) return {error:'Ya existe un sistema con ese nombre.'}; let n=1; while(S.data.sistemas?.[`OTRO-LIM-${n}`]) n++; const id=`OTRO-LIM-${n}`; await put('sistemas',id,{tipo:'OTRO',sede:'LIM',nombre:v.nombre,justif:v.justif,creado:nowIso(),u:S.me||null}); S.sisSel=id; render(); } }); },
   sDatos(id){ const s=S.data.sistemas[id]; openForm({title:'Datos del sistema', fields:[{k:'proveedor',l:'Proveedor de mantenimiento',v:s.proveedor,list:'proveedor'}, {k:'resp',l:'Responsable técnico',v:s.resp,list:'responsable'}, {k:'notas',l:'Notas',t:'textarea',full:true,v:s.notas,ph:'Contrato, frecuencia acordada, contacto…'}],
@@ -3155,11 +3199,11 @@ async function ejecutarImport(v){
 function sugSource(key){
   const act=()=>bienes().filter(b=>ACTIVOS.includes(b.etapa)).sort(byCode);
   if(key==='personasActivas')return personas().filter(p=>p.activa!==false).map(p=>({v:p.nombre,l:p.cargo||'',s:norm([p.nombre,...(p.alias||[])].join(' '))}));
-  if(key==='rcBienes')return bienes().map(b=>({v:b.id,l:[b.codigo,b.codCont,b.nombre].filter(Boolean).join(' · '),s:norm([b.id,b.codigo,b.codCont,b.nombre].join(' '))}));
+  if(key==='rcBienes')return bienes().map(b=>({v:b.id,l:[b.codigo,b.codCont,b.nombre].filter(Boolean).join(' · '),s:norm([b.id,b.codigo,b.codCont,b.nombre,b.nombreContable].join(' '))}));
   if(key==='objetivos'||key==='bienesOrden')return objetivos().filter(x=>key!=='bienesOrden'||x.clase==='bien').map(x=>({v:x.codigo,l:x.nombre+' · '+(x.clase==='equipo'?'Equipo':'Bien'),s:norm([x.codigo,x.codCont,x.nombre].join(' '))}));
-  if(key==='afSistema')return act().filter(b=>puedeSerSistema(b)||$('#af-otras')?.checked).map(b=>({v:b.codigo||b.codCont,l:`${b.codCont||''} · ${b.nombre}${!puedeSerSistema(b)?' · Categoría no habitual en sistemas':''}`,s:norm([b.codigo,b.codCont,b.nombre].join(' '))}));
-  if(key==='af') return act().map(b=>({v:b.codCont||b.codigo,l:`${b.codigo} · ${b.nombre}`,s:norm([b.codigo,b.codCont,b.nombre].join(' '))}));
-  if(key==='bcod') return act().map(b=>({v:b.codigo,l:`${b.codCont?b.codCont+' · ':''}${b.nombre}`,s:norm([b.codigo,b.codCont,b.nombre].join(' '))}));
+  if(key==='afSistema')return act().filter(b=>puedeSerSistema(b)||$('#af-otras')?.checked).map(b=>({v:b.codigo||b.codCont,l:`${b.codCont||''} · ${b.nombre}${!puedeSerSistema(b)?' · Categoría no habitual en sistemas':''}`,s:norm([b.codigo,b.codCont,b.nombre,b.nombreContable].join(' '))}));
+  if(key==='af') return act().map(b=>({v:b.codCont||b.codigo,l:`${b.codigo} · ${b.nombre}`,s:norm([b.codigo,b.codCont,b.nombre,b.nombreContable].join(' '))}));
+  if(key==='bcod') return act().map(b=>({v:b.codigo,l:`${b.codCont?b.codCont+' · ':''}${b.nombre}`,s:norm([b.codigo,b.codCont,b.nombre,b.nombreContable].join(' '))}));
   if(key==='agrupadores') return agrupadoresExistentes().map(x=>({v:x,l:'',s:norm(x)}));
   return distinct(key).map(x=>({v:x,l:'',s:norm(x)}));
 }
@@ -3189,7 +3233,7 @@ function gsearch(q){
   const words=n.split(/\s+/); const m=s=>words.every(w=>s.includes(w)); const out=[];
   sistemas().forEach(x=>{ const k=norm(x.id+' '+sisNombre(x)); if(m(k)) out.push({k:'sis',id:x.id,t:sisNombre(x),d:x.id,a:'',sc:norm(x.id).startsWith(n)?3:1}); });
   equipos().forEach(e=>{ const k=norm([e.codigo,e.nombre,e.marca,e.modelo,e.serie].join(' ')); if(m(k)) out.push({k:'eq',id:e.id,sid:e.sistemaId,t:e.nombre,d:e.codigo,a:sisNombre(S.data.sistemas?.[e.sistemaId]?{id:e.sistemaId,...S.data.sistemas[e.sistemaId]}:null),sc:norm(e.codigo).startsWith(n)?3:1}); });
-  for(const b of bienes()){ const k=norm([b.codigo,b.codCont,b.nombre,b.serie,b.marca,b.modelo,b.responsable].join(' ')); if(m(k)) out.push({k:'bien',id:b.id,t:b.nombre,d:b.codigo||b.codCont||'',a:[b.codCont,b.area,ubic(b)].filter(Boolean).join(' · '),sc:(norm(b.codigo)===n||norm(b.codCont)===n)?4:(norm(b.codigo).startsWith(n)||norm(b.codCont).startsWith(n))?3:1}); }
+  for(const b of bienes()){ const k=norm([b.codigo,b.codCont,b.nombre,b.nombreContable,b.serie,b.marca,b.modelo,b.responsable].join(' ')); if(m(k)) out.push({k:'bien',id:b.id,t:b.nombre,d:b.codigo||b.codCont||'',a:[b.codCont,b.area,ubic(b)].filter(Boolean).join(' · '),sc:(norm(b.codigo)===n||norm(b.codCont)===n)?4:(norm(b.codigo).startsWith(n)||norm(b.codCont).startsWith(n))?3:1}); }
   out.sort((a,b)=>b.sc-a.sc);
   const by={bien:[],eq:[],sis:[]}; out.forEach(o=>by[o.k].push(o));
   return [...by.sis.slice(0,3),...by.eq.slice(0,5),...by.bien.slice(0,8)].map(o=>({...o,tot:by[o.k].length}));
@@ -3524,6 +3568,110 @@ Object.assign(ACT,{
    submit:async v=>{exigirAdmin();const d=S.data.personas[v.destino];if(!d)return {error:'Elige a la persona.'};await patch('personas',v.destino,{alias:[...new Set([...(d.alias||[]),tx])],act:nowIso(),uAct:S.me||null});toast(`«${tx}» vinculado a ${d.nombre}.`);}});},
 });
 RO_OK.push('arVer','peVer','espVer','espSede','espBien');
+/* ===== Equipos por sistema y ubicación (dic-2026, base openMAINT) =====
+   El sistema (instalación) y la ubicación son datos separados: cada equipo pertenece a un
+   sistema de una sede y se ubica en un espacio del catálogo (espacioId). Solo lectura salvo
+   «Ubicar», que agrega espacioId y un evento al historial del equipo. */
+const EQ_SEDES=[['LIM','Lima'],['PIU','Piura'],['TRU','Trujillo'],['HYO','Huancayo'],['AQP','Arequipa'],['JUL','Juliaca'],['CUZ','Cusco']];
+const EQ_VISTAS=[['todos','Todos'],['ubicar','Por ubicar'],['sinprobar','Sin probar'],['inoper','Inoperativos'],['cj','Por desglosar']];
+function eqSedeDe(e){return S.data.sistemas?.[e.sistemaId]?.sede||'LIM';}
+function eqEspacio(e){const x=e?.espacioId&&S.data.espacios?.[e.espacioId];return x&&!x._del?{id:e.espacioId,...x}:null;}
+function eqUbicTexto(e){const x=eqEspacio(e);return x?espRuta(x).slice(1).join(' › '):'';}
+function eqVista(e,v){if(v==='ubicar')return e.tipoEq!=='CJ'&&!eqEspacio(e);if(v==='sinprobar')return e.tipoEq!=='CJ'&&(!e.oper||e.oper==='No probado');if(v==='inoper')return e.oper==='Inoperativo';if(v==='cj')return e.tipoEq==='CJ';return true;}
+function eqSedeEspacio(sede){return espacios().find(x=>x.nivel==='sede'&&(x.codigo===sede||x.id===sede||String(x.id).toUpperCase()===sede))||null;}
+function eqDescendientes(id){const out=new Set([id]),rec=p=>{for(const h of espacios())if(h.padre===p&&!out.has(h.id)){out.add(h.id);rec(h.id);}};rec(id);return out;}
+function eqEstado(){const tipos=[...new Set(sistemas().map(s=>s.tipo))];const def=tipos.includes('CLIM')?'CLIM':tipos.sort()[0]||'CLIM';const st=S.eq||(S.eq={});if(!st.tipo||!tipos.includes(st.tipo))st.tipo=def;st.sede??=(sistemas().some(s=>s.tipo===st.tipo&&s.sede==='LIM')?'LIM':'');st.vista??='todos';st.q??='';st.tipoEq??='';st.agrupar??='tipo';st.ub??='';st.marcados??=new Set();return st;}
+function eqDelTipo(st){return equipos().filter(e=>S.data.sistemas?.[e.sistemaId]?.tipo===st.tipo);}
+function eqFiltrados(st,{sinVista=false}={}){const q=norm(st.q),ub=st.ub&&st.ub!=='sin'?eqDescendientes(st.ub):null;
+ return eqDelTipo(st).filter(e=>(!st.sede||eqSedeDe(e)===st.sede)&&(sinVista||eqVista(e,st.vista))&&(!st.tipoEq||e.tipoEq===st.tipoEq)
+  &&(!ub||ub.has(e.espacioId))&&(st.ub!=='sin'||!eqEspacio(e))
+  &&(!q||q.split(/\s+/).every(w=>norm([e.codigo,e.nombre,e.marca,e.modelo,e.serie,e.capacidad,eqUbicTexto(e),ubicEq(e),S.data.bienes?.[e.bienId]?.codCont].join(' ')).includes(w)))).sort(byCode);}
+function eqArbolHtml(st,E){const sede=st.sede||'LIM',raiz=eqSedeEspacio(sede),cuenta=new Map();
+ for(const e of E){let x=eqEspacio(e);const vistos=new Set();while(x&&!vistos.has(x.id)){vistos.add(x.id);cuenta.set(x.id,(cuenta.get(x.id)||0)+1);x=x.padre&&S.data.espacios?.[x.padre]?{id:x.padre,...S.data.espacios[x.padre]}:null;}}
+ const hijos=p=>espacios().filter(x=>x.padre===p&&!x._del).sort((a,b)=>(a.orden??0)-(b.orden??0)||String(a.nombre).localeCompare(String(b.nombre),'es',{numeric:true}));
+ const nodo=(x,nivel)=>{const n=cuenta.get(x.id)||0,hs=hijos(x.id).filter(h=>h.nivel!=='ambiente'||cuenta.get(h.id)),on=st.ub===x.id;
+  const a=`<a href="#" class="v3-arbol-item${on?' on':''}" data-eq-ub="${esc(x.id)}"${on?' aria-current="true"':''}><span>${esc(x.nombre)}</span><small>${n}</small></a>`;
+  return hs.length&&nivel<3?`<details${on||hs.some(h=>st.ub&&eqDescendientes(h.id).has(st.ub))||nivel===0?' open':''}><summary>${a}</summary><div class="v3-arbol-hijos">${hs.map(h=>nodo(h,nivel+1)).join('')}</div></details>`:a;};
+ const sinUb=E.filter(e=>e.tipoEq!=='CJ'&&!eqEspacio(e)).length;
+ return `<nav class="card v3-arbol" aria-label="Ubicaciones"><div class="v3-arbol-t">Ubicación${st.sede?' · '+esc(EQ_SEDES.find(x=>x[0]===st.sede)?.[1]||st.sede):''}</div>
+  <a href="#" class="v3-arbol-item${!st.ub?' on':''}" data-eq-ub=""><span>Todas</span><small>${E.length}</small></a>
+  <a href="#" class="v3-arbol-item alerta${st.ub==='sin'?' on':''}" data-eq-ub="sin"><span>Por ubicar</span><small>${sinUb}</small></a>
+  <div class="v3-arbol-sep"></div>${raiz?hijos(raiz.id).map(h=>nodo(h,0)).join(''):'<p class="small muted">Esta sede aún no tiene espacios en el catálogo.</p>'}
+  <p class="small muted" style="margin:10px 4px 0">Cada equipo se ubica en un ambiente del catálogo de espacios. Si la sede aún no tiene pisos ni ambientes, se ubica en el edificio.</p></nav>`;}
+function eqPreviaHtml(e){if(!e)return `<aside class="card v3-eq-previa vacia"><p class="muted">Elige un equipo de la lista para ver dónde está, sus datos y su etiqueta.</p></aside>`;
+ const s=S.data.sistemas?.[e.sistemaId],x=eqEspacio(e),b=e.bienId?S.data.bienes?.[e.bienId]:null,tipos=eqTipos(s?.tipo),pl=x?.plano&&S.data.planos?.[x.plano]?{id:x.plano,...S.data.planos[x.plano]}:null,amb=pl&&(pl.ambientes||[]).find(a=>a.id===x.ambId);
+ const dato=(l,v)=>`<dt>${l}</dt><dd>${v||'<span class="muted">—</span>'}</dd>`;
+ return `<aside class="card v3-eq-previa" data-eq-previa="${esc(e.id)}"><div class="v3-eq-previa-h"><div class="small muted">${esc(tipos[e.tipoEq]||e.tipoEq)} · ${esc(SIS[s?.tipo]?.n||s?.nombre||'Sistema')} · ${esc(EQ_SEDES.find(z=>z[0]===eqSedeDe(e))?.[1]||eqSedeDe(e))}</div><div class="v3-eq-codigo">${esc(e.codigo)}</div><div>${esc(e.nombre||'')}</div></div>
+ <div class="v3-eq-previa-b"><div><div class="v3-lbl">Dónde está</div>${pl&&amb?`<div class="v3-eq-plano">${planoHtml(pl,{mini:true,hl:amb.id,mark:[amb.x+amb.w/2,amb.y+amb.h/2]})}</div>`:''}
+ <div class="small">${x?esc(espRuta(x).join(' › ')):`<span class="chip c-warn">Por ubicar</span>${ubicEq(e)?` <span class="muted">Anotado: ${esc(ubicEq(e))}</span>`:''}`}</div></div>
+ <dl class="v3-eq-datos">${dato('Marca / modelo',esc([e.marca,e.modelo].filter(Boolean).join(' · ')))}${dato('Serie',esc(e.serie||''))}${dato('Capacidad',esc(e.capacidad||''))}${dato('Estado',operChip(e.oper||'No probado')+(e.condicion&&e.condicion!=='Por evaluar'?' '+condChip(e.condicion):''))}${dato('Activo fijo',b?`<button class="btn link" data-act="openBien" data-id="${esc(e.bienId)}">${esc(afLabel(b))}</button> <span class="small muted">${esc(nombreContableDe(b))}</span>`:'<span class="small muted">Sin AF</span>')}${(e.componentes||[]).length?dato('Componentes',esc(e.componentes.join(', '))):''}</dl>
+ <div><div class="v3-lbl">Etiqueta para pegar en el equipo</div>${eqEtiquetaHtml(e)}</div>
+ <div class="v3-eq-acc ro-hide">${e.tipoEq==='CJ'?`<button class="btn primary" data-act="eDesglosar" data-id="${esc(e.id)}">Desglosar</button>`:`<button class="btn primary" data-act="eUbicar" data-id="${esc(e.id)}">${x?'Cambiar ubicación':'Ubicar en un ambiente'}</button><button class="btn" data-act="eEstado" data-id="${esc(e.id)}">Estado</button>`}<button class="btn" data-act="eEditar" data-id="${esc(e.id)}">Editar</button></div>
+ <div class="v3-eq-acc"><button type="button" class="btn" data-eq-etiquetas="${esc(e.id)}">Imprimir etiqueta</button><button class="btn ghost" data-act="openSis" data-id="${esc(e.sistemaId)}">Ver sistema</button></div></div></aside>`;}
+function eqEtiquetaHtml(e){const s=S.data.sistemas?.[e.sistemaId],x=eqEspacio(e);return `<div class="v3-etiqueta"><div class="v3-etiqueta-org">SOCIEDAD BÍBLICA PERUANA · ${esc((SIS[s?.tipo]?.n||'Sistema').toUpperCase())}</div><div class="v3-etiqueta-cod">${esc(e.codigo)}</div><div class="v3-etiqueta-pie">${esc([eqTipos(s?.tipo)[e.tipoEq]||e.tipoEq,x?espRuta(x).slice(-2).join(' · '):'',e.bienId&&S.data.bienes?.[e.bienId]?'AF '+afLabel(S.data.bienes[e.bienId]):''].filter(Boolean).join(' · '))}</div></div>`;}
+function vSistemas(){
+ if(S.sisSel&&S.data.sistemas?.[S.sisSel])return vSistema(S.sisSel);
+ const st=eqEstado(),Sx=sistemas(),E0=equipos(),todosTipo=eqDelTipo(st),E=eqFiltrados(st),tipos=eqTipos(st.tipo),porSede=sede=>todosTipo.filter(e=>eqSedeDe(e)===sede),base=eqFiltrados(st,{sinVista:true});
+ if(st.sel&&!E.some(e=>e.id===st.sel))st.sel=null;const sel=st.sel?{id:st.sel,...S.data.equipos[st.sel]}:E[0]||null;
+ for(const id of [...st.marcados])if(!S.data.equipos?.[id])st.marcados.delete(id);
+ const tiposSis=Object.keys(SIS).filter(t=>Sx.some(s=>s.tipo===t)),otros=Sx.filter(s=>!SIS[s.tipo]);
+ const especialidades=`<nav class="v3-vistas" aria-label="Sistemas">${tiposSis.map(t=>{const n=E0.filter(e=>S.data.sistemas?.[e.sistemaId]?.tipo===t).length;return `<a href="#" class="v3-vista${t===st.tipo?' on':''}" data-eq-tipo="${t}"${t===st.tipo?' aria-current="true"':''}>${esc(SIS[t].n)} <b>${n}</b></a>`;}).join('')}${otros.map(s=>`<a href="#" class="v3-vista" data-act="openSis" data-id="${esc(s.id)}">${esc(sisNombre(s))}</a>`).join('')}</nav>`;
+ const sedes=`<div class="v3-sedes">${EQ_SEDES.map(([k,n])=>{const L=porSede(k),sis=Sx.find(s=>s.tipo===st.tipo&&s.sede===k),pu=L.filter(e=>e.tipoEq!=='CJ'&&!eqEspacio(e)).length,on=st.sede===k;return `<a href="#" class="card v3-sede${on?' on':''}${!sis?' vacia':''}" data-eq-sede="${k}"${on?' aria-current="true"':''}><span class="small muted">${esc(n)}${k==='LIM'?' · sede principal':''}</span><b>${L.length} <small>${L.length===1?'equipo':'equipos'}</small></b><span class="small${pu?' v3-alerta':' muted'}">${!sis?'Sin sistema registrado':pu?pu+' por ubicar':'Todos ubicados'}</span></a>`;}).join('')}</div>`;
+ const grupos=new Map();for(const e of E){const k=st.agrupar==='ubic'?(eqEspacio(e)?espRuta(eqEspacio(e)).slice(1,-1).join(' › ')||'Sin piso':'Por ubicar'):(tipos[e.tipoEq]||e.tipoEq);if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(e);}
+ const orden=st.agrupar==='ubic'?[...grupos.keys()].sort((a,b)=>(a==='Por ubicar')-(b==='Por ubicar')||a.localeCompare(b,'es',{numeric:true})):[...grupos.keys()].sort((a,b)=>Object.values(tipos).indexOf(a)-Object.values(tipos).indexOf(b));
+ const angosto=innerWidth<=1500,marca=!S.readonly,nCol=(angosto?4:6)-(marca?0:1);st.angosto=angosto;const fila=e=>{const b=e.bienId?S.data.bienes?.[e.bienId]:null,on=sel?.id===e.id,m=st.marcados.has(e.id);return `<tr data-eq="${esc(e.id)}" class="${on?'v3-sel':''}${m?' v3-marcado':''}">${marca?`<td><input type="checkbox" data-eq-marcar="${esc(e.id)}" aria-label="Marcar ${esc(e.codigo)}" ${m?'checked':''}></td>`:''}<td><button type="button" class="btn link v3-eq-cod" data-eq-ver="${esc(e.id)}">${esc(e.codigo)}</button></td><td><div class="v3-celda"><b>${esc(e.nombre||tipos[e.tipoEq]||'')}</b><small>${esc([e.marca,e.modelo,e.capacidad].filter(Boolean).join(' · ')||tipos[e.tipoEq]||'')}${e.serie?' · S/N '+esc(e.serie):''}</small><small class="v3-eq-ubmini">${eqEspacio(e)?esc(eqUbicTexto(e)):e.tipoEq==='CJ'?'':'● Por ubicar'}</small></div></td>${angosto?'':`<td>${eqEspacio(e)?`<span class="v3-ub">${esc(eqUbicTexto(e))}</span>`:e.tipoEq==='CJ'?'<span class="muted">—</span>':'<span class="chip c-warn">Por ubicar</span>'}</td><td>${b?esc(afLabel(b)):'<span class="muted">Sin AF</span>'}</td>`}<td>${e.tipoEq==='CJ'?'<span class="chip c-info">Por desglosar</span>':operChip(e.oper||'No probado')}</td></tr>`;};
+ const cuerpo=orden.map(k=>`<tr class="grp"><td colspan="${nCol}">${esc(k)} <span class="muted num">· ${grupos.get(k).length}</span></td></tr>${grupos.get(k).map(fila).join('')}`).join('');
+ const nM=st.marcados.size,tiposPresentes=[...new Set(todosTipo.map(e=>e.tipoEq))];
+ const sisDeSede=Sx.filter(s=>s.tipo===st.tipo&&(!st.sede||s.sede===st.sede)),sisP=Sx.find(s=>s.id===`${st.tipo}-${st.sede||'LIM'}`)||sisDeSede[0];
+ return `<div class="v3-titulo-acciones">${S.admin&&!S.readonly?'<button class="btn" data-act="eqPlantilla">Descargar plantilla</button><button class="btn" data-act="eqCargar">Cargar equipos</button>':''}${S.admin?'<button class="btn ro-hide" data-act="sCategorias">Categorías permitidas</button>':''}${sisP?`<button class="btn" data-act="openSis" data-id="${esc(sisP.id)}">Datos del sistema${sisDeSede.length>1||!st.sede?' · '+esc(SEDES[sisP.sede]?.n||sisP.sede):''}</button>${!S.readonly&&rolActual()!=='tecnico'&&rolActual()!=='consulta'?`<button type="button" class="btn" data-v3-primaria data-eq-agregar="${esc(sisP.id)}">+ Agregar equipos</button>`:''}`:''}</div>
+ <div class="v3-equipos" data-v3-equipos>
+ ${especialidades}
+ <p class="small muted" style="margin:0">Un solo sistema por especialidad; dentro, cada sede. Los equipos son físicos (para mantenimiento) y quedan respaldados por su activo fijo sin cambiar sus datos contables.</p>
+ ${sedes}
+ <div class="v3-eq-grid">${eqArbolHtml(st,todosTipo.filter(e=>!st.sede||eqSedeDe(e)===st.sede))}
+ <section class="card v3-eq-lista"><div class="v3-eq-vistas">${EQ_VISTAS.map(([k,l])=>`<a href="#" class="v3-vista${st.vista===k?' on':''}${k==='inoper'?' alerta':''}" data-eq-vista="${k}"${st.vista===k?' aria-current="true"':''}>${l} <b>${base.filter(e=>eqVista(e,k)).length}</b></a>`).join('')}</div>
+ <div class="v3-eq-barra"><label class="v3-eq-buscar"><span class="sr-only">Buscar equipos</span><input class="inp" type="search" data-eq-q value="${esc(st.q)}" placeholder="Código, serie, marca, modelo o ambiente"></label>
+ <label>Sede <select class="inp" data-eq-filtro="sede"><option value="">Todas</option>${EQ_SEDES.map(([k,n])=>`<option value="${k}" ${st.sede===k?'selected':''}>${n}</option>`).join('')}</select></label>
+ <label>Tipo <select class="inp" data-eq-filtro="tipoEq"><option value="">Todos</option>${Object.entries(tipos).filter(([k])=>tiposPresentes.includes(k)).map(([k,n])=>`<option value="${k}" ${st.tipoEq===k?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+ <label>Agrupar por <select class="inp" data-eq-filtro="agrupar"><option value="tipo" ${st.agrupar==='tipo'?'selected':''}>Tipo</option><option value="ubic" ${st.agrupar==='ubic'?'selected':''}>Ubicación</option></select></label>
+ <span class="v3-cuenta"><b>${E.length}</b> de ${todosTipo.length} ${todosTipo.length===1?'equipo':'equipos'}</span></div>
+ ${nM&&marca?`<div class="v3-seleccion activa ro-hide"><b>${nM} ${nM===1?'marcado':'marcados'}</b><button class="btn" data-act="eUbicar" data-id="">Ubicar en un ambiente…</button><button type="button" class="btn" data-eq-etiquetas="">Imprimir etiquetas</button><button type="button" class="btn v3-link" data-eq-limpiar>Quitar marcas</button></div>`:''}
+ ${E.length?`<div class="tbl-wrap"><table class="v3-tabla-eq"><thead><tr>${marca?`<th><input type="checkbox" data-eq-todos aria-label="Marcar los equipos visibles" ${E.length&&E.every(e=>st.marcados.has(e.id))?'checked':''}></th>`:''}<th>Código</th><th>Equipo</th>${angosto?'':'<th>Ubicación</th><th>Activo fijo</th>'}<th>Estado</th></tr></thead><tbody>${cuerpo}</tbody></table></div>`
+  :`<div class="v3-vacio"><b>${todosTipo.length?'Ningún equipo coincide con esta vista':'Este sistema aún no tiene equipos'}</b><p>${todosTipo.length?'Prueba con otra vista, otra sede o quita la búsqueda.':'Vincula un activo fijo o agrega equipos desde «Datos del sistema».'}</p>${todosTipo.length?'<a href="#" class="btn" data-eq-limpiar-filtros>Ver todos</a>':''}</div>`}
+ </section>${eqPreviaHtml(sel)}</div>
+ ${S.admin&&!S.readonly?`<details class="card ro-hide v3-catalogo"><summary>Catálogo de sistemas · crear un sistema en una sede</summary><div class="row" style="margin-top:8px">${Object.keys(SIS).map(t=>`<span class="small"><b>${esc(SIS[t].n)}</b>: ${EQ_SEDES.map(([k,n])=>Sx.some(s=>s.tipo===t&&s.sede===k)?`<span class="muted">${n} ✓</span>`:`<button class="btn sm" data-act="sCrear" data-t="${t}" data-sede="${k}">+ ${n}</button>`).join(' ')}</span>`).join('<br>')}<button class="btn sm ghost" data-act="sOtro">Otro tipo (excepcional)…</button></div><p class="small muted" style="margin:8px 0 0">En las sucursales, crea el sistema solo si la SBP mantiene equipos propios; las instalaciones de locales alquilados las mantiene el arrendador.</p></details>`:''}
+ </div>`;
+}
+Object.assign(ACT,{
+ eUbicar(id){exigirEscritura();const st=eqEstado(),ids=id?[id]:[...st.marcados];const L=ids.map(x=>S.data.equipos?.[x]?{id:x,...S.data.equipos[x]}:null).filter(Boolean).filter(e=>e.tipoEq!=='CJ');if(!L.length){toast('Marca al menos un equipo (los conjuntos por desglosar no se ubican).');return;}
+  const sedes=[...new Set(L.map(eqSedeDe))];if(sedes.length>1){toast('Marca equipos de una sola sede para ubicarlos juntos.');return;}
+  const raiz=eqSedeEspacio(sedes[0]);if(!raiz){toast('Esta sede aún no tiene espacios en el catálogo. Regístralos en Patrimonio › Espacios y planos.');return;}
+  const D=[...eqDescendientes(raiz.id)].map(i=>({id:i,...S.data.espacios[i]})).filter(x=>x.id!==raiz.id&&!x._del&&x.activo!==false),amb=D.filter(x=>x.nivel==='ambiente'),opts=(amb.length?amb:D.filter(x=>x.nivel==='edificio')).map(x=>[x.id,espRuta(x).slice(1).join(' › ')]).sort((a,b)=>a[1].localeCompare(b[1],'es',{numeric:true}));
+  const actual=L.length===1?L[0].espacioId||'':'';
+  openForm({title:L.length===1?`Ubicar ${L[0].codigo}`:`Ubicar ${L.length} equipos`,note:`${L.length===1?'':`Se ubicarán juntos: ${esc(L.slice(0,6).map(e=>e.codigo).join(', '))}${L.length>6?` y ${L.length-6} más`:''}.<br>`}Elige el ambiente del catálogo de espacios donde está instalado. Solo cambia la ubicación del equipo; el activo fijo y sus datos contables no cambian.`,fields:[{k:'eqEspacio',l:amb.length?'Ambiente':'Edificio',t:'select',opts:[['','Elige…'],...opts],v:actual,req:true,full:true,help:'Solo ambientes del catálogo de espacios de esta sede.'}],ok:L.length===1?'Guardar ubicación':`Ubicar ${L.length} equipos`,submit:async v=>{
+   exigirEscritura();const destino=v.eqEspacio,x=destino&&S.data.espacios?.[destino];if(!x)return {error:'Elige un ambiente de la lista.'};const ruta=espRuta({id:destino,...x}).join(' › ');
+   const cambiados=L.filter(e=>S.data.equipos?.[e.id]&&S.data.equipos[e.id].espacioId!==destino);
+   await runMany(cambiados.map(e=>()=>eqPatch(e.id,{espacioId:destino},{...ev('Equipo ubicado',ruta),prev:{espacioId:S.data.equipos[e.id].espacioId||null}})),4,(d,t)=>modalProgress(`Ubicando: ${d} de ${t}…`));
+   st.marcados=new Set();render();toast(cambiados.length?`${cambiados.length===1?'Equipo ubicado':cambiados.length+' equipos ubicados'} en ${ruta}.`:'Ya estaban en ese ambiente.');}});},
+});
+function eqImprimirEtiquetas(id){const st=eqEstado(),ids=id?[id]:[...st.marcados],L=ids.map(x=>S.data.equipos?.[x]?{id:x,...S.data.equipos[x]}:null).filter(Boolean).sort(byCode);if(!L.length){toast('Marca al menos un equipo.');return;}
+  ocVentana('Etiquetas de equipos',`<style>.et{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.et>div{border:1px dashed #555;padding:4mm;break-inside:avoid}.o{font-size:8px;letter-spacing:.05em}.c{font-size:20px;font-weight:700;margin:1mm 0}.p{font-size:9px}</style><div class="et">${L.map(e=>{const s=S.data.sistemas?.[e.sistemaId],x=eqEspacio(e);return `<div><div class="o">SOCIEDAD BÍBLICA PERUANA · ${esc((SIS[s?.tipo]?.n||'Sistema').toUpperCase())}</div><div class="c">${esc(e.codigo)}</div><div class="p">${esc([eqTipos(s?.tipo)[e.tipoEq]||e.tipoEq,x?espRuta(x).slice(-2).join(' · '):'Ubicación por confirmar',e.bienId&&S.data.bienes?.[e.bienId]?'AF '+afLabel(S.data.bienes[e.bienId]):''].filter(Boolean).join(' · '))}</div></div>`;}).join('')}</div>`);}
+document.addEventListener('click',ev=>{const l=ev.target.closest('[data-eq-lista]');if(l){ev.preventDefault();const s=S.data.sistemas?.[l.dataset.eqLista];if(s){const st=eqEstado();st.tipo=s.tipo;st.sede=s.sede||'';st.ub='';st.vista='todos';}S.sisSel=null;while($('#modal').open)$('#modal').close();if(S.view!=='sistemas')location.hash=RUTAS.sistemas;render();return;}const ag=ev.target.closest('[data-eq-agregar]');if(ag){ev.preventDefault();if(S.readonly){toast('Tienes acceso de solo lectura.');return;}ACT.eAgregar(ag.dataset.eqAgregar);return;}const g=ev.target.closest('[data-eq-ver],[data-eq-etiquetas]');if(g&&document.querySelector('[data-v3-equipos]')?.contains(g)){ev.preventDefault();if(g.dataset.eqVer!==undefined){eqEstado().sel=g.dataset.eqVer;render();}else eqImprimirEtiquetas(g.dataset.eqEtiquetas);return;}});
+document.addEventListener('click',ev=>{const t=ev.target.closest('[data-eq-tipo],[data-eq-sede],[data-eq-vista],[data-eq-ub],[data-eq-limpiar],[data-eq-limpiar-filtros],[data-v3-equipos] tr[data-eq]');if(!t||!document.querySelector('[data-v3-equipos]')?.contains(t))return;
+ const st=eqEstado();if(t.matches('tr[data-eq]')){if(ev.target.closest('input,button,a,select'))return;st.sel=t.dataset.eq;render();return;}ev.preventDefault();
+ if(t.dataset.eqTipo!==undefined){st.tipo=t.dataset.eqTipo;st.tipoEq='';st.ub='';st.sel=null;st.marcados=new Set();}
+ else if(t.dataset.eqSede!==undefined){st.sede=st.sede===t.dataset.eqSede?'':t.dataset.eqSede;st.ub='';}
+ else if(t.dataset.eqVista!==undefined)st.vista=t.dataset.eqVista;
+ else if(t.dataset.eqUb!==undefined)st.ub=t.dataset.eqUb;
+ else if(t.matches('[data-eq-limpiar]'))st.marcados=new Set();
+ else if(t.matches('[data-eq-limpiar-filtros]')){Object.assign(st,{vista:'todos',q:'',tipoEq:'',ub:'',sede:''});}
+ render();});
+document.addEventListener('change',ev=>{const t=ev.target;if(!t.closest?.('[data-v3-equipos]'))return;const st=eqEstado();
+ if(t.matches('[data-eq-filtro]')){st[t.dataset.eqFiltro]=t.value;if(t.dataset.eqFiltro==='sede')st.ub='';render();}
+ else if(t.matches('[data-eq-marcar]')){t.checked?st.marcados.add(t.dataset.eqMarcar):st.marcados.delete(t.dataset.eqMarcar);render();}
+ else if(t.matches('[data-eq-todos]')){const E=eqFiltrados(st);for(const e of E)t.checked?st.marcados.add(e.id):st.marcados.delete(e.id);render();}});
+addEventListener('resize',()=>{if(S.view!=='sistemas'||S.sisSel||!S.eq)return;clearTimeout(S.eq.__rz);S.eq.__rz=setTimeout(()=>{if((innerWidth<=1500)!==S.eq.angosto)render();},200);});
+document.addEventListener('input',ev=>{const t=ev.target;if(!t.matches?.('[data-eq-q]'))return;eqEstado().q=t.value;clearTimeout(t.__eq);t.__eq=setTimeout(()=>render(),180);});
 document.addEventListener('input',e=>{if(e.target.id!=='pe-q')return;S.peQ=e.target.value;render();});
 document.addEventListener('change',e=>{if(e.target.id!=='pe-area')return;S.peArea=e.target.value;render();});
 document.addEventListener('toggle',e=>{if(e.target?.hasAttribute?.('data-pe-sinv'))S.peSinV=e.target.open;},true);
@@ -4243,7 +4391,7 @@ function rcCalcular({tomaId=S.rcToma,baseId=S.rcBase,altasIds=S.rcAltas||[]}={})
  const inicio=performance.now(),t={id:tomaId,...S.data.tomas?.[tomaId]},C=conteos(tomaId),esperados=new Set(t.esperados||[]),B=bienes(),porCodigo=indiceCodigosContables(B),porId=new Map(B.map(b=>[b.id,b])),G=rcCombinadas(baseId,altasIds),filas=[],porBien=new Map();
  const crBien=b=>esAnual(t)?(t.crPorBien?.[b.id]||SIN_CR):crReporte(b),cerrado=cr=>t.estado==='cerrada'||esAnual(t)&&estadoCR(t,cr)==='cerrada';
  const estado=b=>esRegistroDuplicado(b)&&esperados.has(b.id)&&!cerrado(crBien(b))?'Por conciliar':C[b.id]?.r||(cerrado(crBien(b))?'No localizado':'Pendiente');
- const candidatos=[...(t.sobrantes||[]).map(s=>({id:rcSobId(s),clase:'sobrante',descripcion:s.d||'',marca:s.marca||'',modelo:s.modelo||'',serie:s.serie||'',cr:s.cr||SIN_CR,ubicacion:s.ub||ubic(s),custodio:s.cu||s.responsable||'',s})),...B.filter(b=>!rcCodigo(b.codCont)).map(b=>({id:b.id,clase:'bien',descripcion:b.nombre||'',marca:b.marca||'',modelo:b.modelo||'',serie:b.serie||'',cr:crBien(b),ubicacion:ubic(C[b.id]||{}),custodio:C[b.id]?.cu||C[b.id]?.responsable||'',b}))],I=rcIndiceCandidatos(candidatos),candidatosPorId=new Map(candidatos.map(c=>[c.id,c]));
+ const candidatos=[...(t.sobrantes||[]).map(s=>({id:rcSobId(s),clase:'sobrante',descripcion:s.d||'',marca:s.marca||'',modelo:s.modelo||'',serie:s.serie||'',cr:s.cr||SIN_CR,ubicacion:s.ub||ubic(s),custodio:s.cu||s.responsable||'',s})),...B.filter(b=>!rcCodigo(b.codCont)).map(b=>({id:b.id,clase:'bien',descripcion:nombreContableDe(b),marca:b.marca||'',modelo:b.modelo||'',serie:b.serie||'',cr:crBien(b),ubicacion:ubic(C[b.id]||{}),custodio:C[b.id]?.cu||C[b.id]?.responsable||'',b}))],I=rcIndiceCandidatos(candidatos),candidatosPorId=new Map(candidatos.map(c=>[c.id,c]));
  const agregar=(r)=>{r.nota=S.data.conciliacionNotas?.[rcNotaId(tomaId,r.clave)]||null;r.etiqueta=RC_CLASES[r.clase];r.compartido=(r.crsCont||[]).length>1;r.crs=[...new Set(r.crsToma.length?r.crsToma:r.crsCont.length?r.crsCont:[SIN_CR])];for(const id of r.bienIds)porBien.set(id,r);filas.push(r);return r;};
  for(const [k,g]of G){const f=g.filas[0],L=porCodigo.get(k)||[],b=L[0],conteo=b?C[b.id]||{}:{},crsToma=[...new Set(L.map(crBien))],diferencias=[];
  const r={id:'COD-'+k,clave:k,codigo:f.codigo,cuenta:f.cuenta,descripcion:f.descripcion,crsCont:[...new Set(g.filas.flatMap(x=>x.crs))],crsToma,bienIds:L.map(b=>b.id),ubicacion:ubic(conteo),custodio:conteo.cu||conteo.responsable||'',observacion:conteo.obs||conteo.nota||'',valorHist:ecoSuma(g.filas.map(x=>x.valorHist??(b?Number(b.valorHist)||0:0))),valorNeto:ecoSuma(g.filas.map(x=>x.valorNeto??(b?Number(b.valorNeto)||0:0))),registroId:g.registroId,diferencias,coincidencias:[],detalle:''};
@@ -4255,7 +4403,7 @@ function rcCalcular({tomaId=S.rcToma,baseId=S.rcBase,altasIds=S.rcAltas||[]}={})
   for(const [campo,bk]of [['Descripción','nombre'],['Marca','marca'],['Modelo','modelo'],['Serie','serie']]){const contable=f[{nombre:'descripcion',marca:'marca',modelo:'modelo',serie:'serie'}[bk]]||'',app=b[bk]||'';if(rcNorm(contable)!==rcNorm(app))diferencias.push({campo,contable,app});}r.clase=diferencias.length?2:1;
  }}agregar(r);
  }
- for(const b of B){const k=rcCodigo(b.codCont);if(k&&G.has(k))continue;const c=C[b.id]||{},clase=k?10:b.tipo==='BM'?9:8;agregar({id:'BIEN-'+b.id,clave:b.id,codigo:b.codCont||b.codigo||b.id,cuenta:b.cuenta||'',descripcion:b.nombre||'',crsCont:[],crsToma:[crBien(b)],bienIds:[b.id],ubicacion:ubic(c),custodio:c.cu||c.responsable||'',observacion:c.obs||'',valorHist:Number(b.valorHist)||0,valorNeto:Number(b.valorNeto)||0,clase,diferencias:[],coincidencias:[],detalle:esperados.has(b.id)?'':'Fuera del alcance de la toma.'});}
+ for(const b of B){const k=rcCodigo(b.codCont);if(k&&G.has(k))continue;const c=C[b.id]||{},clase=k?10:b.tipo==='BM'?9:8;agregar({id:'BIEN-'+b.id,clave:b.id,codigo:b.codCont||b.codigo||b.id,cuenta:b.cuenta||'',descripcion:nombreContableDe(b),crsCont:[],crsToma:[crBien(b)],bienIds:[b.id],ubicacion:ubic(c),custodio:c.cu||c.responsable||'',observacion:c.obs||'',valorHist:Number(b.valorHist)||0,valorNeto:Number(b.valorNeto)||0,clase,diferencias:[],coincidencias:[],detalle:esperados.has(b.id)?'':'Fuera del alcance de la toma.'});}
  for(const c of candidatos)if(c.clase==='sobrante')agregar({id:c.id,clave:c.id,codigo:c.id,cuenta:'',descripcion:c.descripcion,crsCont:[],crsToma:[c.cr],bienIds:[],ubicacion:c.ubicacion,custodio:c.custodio,observacion:c.s.nota||'',valorHist:0,valorNeto:0,clase:8,diferencias:[],coincidencias:[],detalle:`${Number(c.s.cant)||1} unidades físicas`});
  const emparejados=new Map();for(const r of filas)if(r.clase===6&&r.nota?.enlace){const c=candidatosPorId.get(r.nota.enlace)||porId.get(r.nota.enlace);if(c){r.emparejado={id:c.id,descripcion:c.descripcion||c.nombre,clase:c.clase||'bien'};r.etiqueta='Emparejado (pendiente de regularizar)';emparejados.set(c.id,r.codigo);}else r.detalle='El enlace guardado ya no se encuentra en la toma ni en bienes.';}
  for(const r of filas){const id=r.bienIds[0]||r.id;if(emparejados.has(id)){r.emparejadoCon=emparejados.get(id);r.etiqueta='Emparejado (pendiente de regularizar)';}}
@@ -4307,7 +4455,7 @@ function cfContexto(t){return {...orgCtx(),C:conteos(t.id)};}
 function cfPersona(b,t,X){const c=X.C[b.id],cr=esAnual(t)?crFijo(t,b.id):crActual(b),ficha={...b,crToma:cr};const escrito=peLimpiar(c?.cu);return personaDeBien(escrito?{...ficha,custodioId:null,responsable:escrito}:ficha,X);}
 function cfEstado(t,id,C,E){const cr=esAnual(t)?crFijo(t,id):crActual(S.data.bienes[id]||{}),cerrado=t.estado==='cerrada'||esAnual(t)&&estadoCR(t,cr)==='cerrada',b=S.data.bienes[id];return esRegistroDuplicado(b)&&E.has(id)&&!cerrado?'Por conciliar':C[id]?.r||(cerrado?'No localizado':'Pendiente');}
 function cfFilas(t){const X=cfContexto(t),C=X.C,E=new Set(t.esperados||[]),filas=[];for(const id of E){const b=S.data.bienes[id]||{},c=C[id]||{},cr=esAnual(t)?crFijo(t,id):crActual(b),persona=cfPersona({id,...b},t,X),areaId=areaDeBien({...b,id,crToma:cr},X)||'';
- filas.push({id,idEtq:b.idEtq??'',codigo:b.codigo||id,codCont:b.codCont||'',cuenta:b.cuenta||'',descripcion:b.nombre||'Ficha no disponible',marca:b.marca||'',modelo:b.modelo||'',serie:b.serie||'',familia:b.seccion||b.categoria||'Sin familia',tipo:S.data.tiposBien?.[tipoDeBien({...b,id})]?.nombre||b.tipo||'Sin tipo',cr,areaId,area:arNombre(areaId)||'Sin área',resultado:cfEstado(t,id,C,E),valorHist:numv(b.valorHist)||0,valorNeto:numv(b.valorNeto)||0,ubicacion:ubic(c),edificio:c.sede||'',piso:String(c.piso||''),ambiente:c.ambiente||'',conservacion:c.c||'Sin evaluar en la toma',operatividad:c.o||'Sin evaluar en la toma',personaId:persona.id||'',persona:persona.id?peNombre(persona.id):persona.tx||'',fuente:persona.fuente,fecha:fechaLima(c.f||c.t)||'',inventariador:c.u||'',observacion:c.obs||''});}return filas;}
+ filas.push({id,idEtq:b.idEtq??'',codigo:b.codigo||id,codCont:b.codCont||'',cuenta:b.cuenta||'',descripcion:nombreContableDe(b)||'Ficha no disponible',marca:b.marca||'',modelo:b.modelo||'',serie:b.serie||'',familia:b.seccion||b.categoria||'Sin familia',tipo:S.data.tiposBien?.[tipoDeBien({...b,id})]?.nombre||b.tipo||'Sin tipo',cr,areaId,area:arNombre(areaId)||'Sin área',resultado:cfEstado(t,id,C,E),valorHist:numv(b.valorHist)||0,valorNeto:numv(b.valorNeto)||0,ubicacion:ubic(c),edificio:c.sede||'',piso:String(c.piso||''),ambiente:c.ambiente||'',conservacion:c.c||'Sin evaluar en la toma',operatividad:c.o||'Sin evaluar en la toma',personaId:persona.id||'',persona:persona.id?peNombre(persona.id):persona.tx||'',fuente:persona.fuente,fecha:fechaLima(c.f||c.t)||'',inventariador:c.u||'',observacion:c.obs||''});}return filas;}
 function cfCustodios(t,filas=cfFilas(t),filtros={}){const M=new Map(),P=S.data.personas||{};for(const b of filas){if(b.resultado!=='Encontrado'||filtros.areaId&&b.areaId!==filtros.areaId||filtros.cr&&b.cr!==filtros.cr)continue;const key=b.personaId?'PER:'+b.personaId:b.persona?'TX:'+nrm(b.persona):'SIN-PERSONA';if(!M.has(key))M.set(key,{key,personaId:b.personaId,nombre:b.persona||'Sin persona a cargo',cargo:P[b.personaId]?.cargo||'',areas:[],fuentes:[],bienes:[]});const g=M.get(key);g.bienes.push(b);if(!g.areas.some(a=>a.id===b.areaId))g.areas.push({id:b.areaId,nombre:b.area});const fuente=b.fuente==='jefe'?'jefe del área':b.fuente==='sinVincular'?'escrito sin vincular':b.fuente==='ninguna'?'sin persona':'vinculado';if(!g.fuentes.includes(fuente))g.fuentes.push(fuente);}
  return [...M.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).map(g=>{const primarias=P[g.personaId]?.areas||[],area=g.areas.find(a=>a.id===filtros.areaId)||g.areas.find(a=>primarias.includes(a.id))||g.areas[0],jefeId=peFinal(S.data.areas?.[area?.id]?.jefeId);return {...g,areasPersona:(P[g.personaId]?.areas||[]).map(id=>arNombre(id)).filter(Boolean),areaFirma:area?.nombre||'Sin área',jefe:{nombre:jefeId?P[jefeId]?.nombre||'':'',cargo:jefeId?P[jefeId]?.cargo||'Jefe del área':'Jefe del área'}};});}
 function cfActaCierre(t,cr){const s=t.crEstados?.[cr]||{},op=s.ultimoCierre||'',a=S.data[`tomas/${t.id}/actasCR`]?.[op];return {actaId:op,fechaCierre:s.cierre||a?.fecha||'',versionActa:s.version||a?.version||0};}
@@ -5565,7 +5713,7 @@ function v3EtapaPaso(f){try{if(f.clase!=='incidencia')return FALLA_EST[fallaEsta
 function v3PrioridadChip(f){const k=fallaPrioridad(f);return `<span class="v3-pri v3-pri-${k}">${esc(FALLA_PRI[k])}</span>`;}
 function v3Plazo(f){if(!f.plazo)return '<span class="muted">Sin plazo</span>';return `<span class="${fallaAtrasada(f)?'v3-vencido':''}">${esc(fmtD(f.plazo))}</span>`;}
 function vInicio(){const D=pendientesInicio(),criticas=D.F.filter(n2CriticaAbierta),PRI={critica:0,alta:1,media:2,baja:3},cola=[...D.F].sort((a,b)=>(PRI[fallaPrioridad(a)]-PRI[fallaPrioridad(b)])||Number(fallaAtrasada(b))-Number(fallaAtrasada(a))||String(a.plazo||'9999').localeCompare(String(b.plazo||'9999'))),
- tabla=(k,titulo,v,heads,rows,vacio='Nada pendiente')=>`<section class="v2-panel v3-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'incidencias'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:`<p class="empty">${vacio}</p>`}</div></section>`,
+ tabla=(k,titulo,v,heads,rows,vacio='Nada pendiente')=>`<section class="v2-panel v3-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'incidencias'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,k==='fallas'?rows.length:6).join('')}</tbody></table>`:`<p class="empty">${vacio}</p>`}</div>${k!=='fallas'&&rows.length>6?`<a class="v3-panel-mas" href="#${RUTAS[v]}">Ver las ${rows.length} ›</a>`:''}</section>`,
  fila=(act,id,cols)=>`<tr tabindex="0" data-inicio-act="${act}" data-id="${esc(id)}">${cols.map(c=>`<td title="${esc(c.replace(/<[^>]*>/g,''))}">${c}</td>`).join('')}</tr>`,
  dos=(a,b)=>`<div class="v3-celda"><b>${a}</b><small>${b}</small></div>`,
  cifra=(k,t,n,d,dc)=>`<article class="v2-stat v3-kpi"${k?` data-cifra="${k}"`:''}><span>${t}</span><b>${n}</b><small${dc?` class="${dc}"`:''}>${d}</small></article>`,
@@ -5603,7 +5751,7 @@ function vConfiguracion(){return vAreas();}
 function vUsuariosPantalla(){if(!S.admin)return '<p>Solo el administrador puede administrar usuarios.</p>';return `<h2>Usuarios</h2><button class="btn primary" data-act="uUsuarios">Administrar usuarios</button><div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>${Object.entries(S.usuarios||{}).map(([id,u])=>`<tr data-id="${esc(id)}"><td>${esc(u.nombre)}</td><td>${esc(u.email||'')}</td><td>${esc(u.rol)}</td><td>${u.activo?'Activo':'Pendiente'}</td><td><button class="btn" data-act="uUsuarios">Administrar usuarios</button></td></tr>`).join('')}</tbody></table></div></div>`;}
 function vRespaldo(){return `<h2>Respaldo</h2><p>Conserva una copia completa antes de cambios importantes.</p><p class="hint">Excel completo: 37 hojas (las 33 anteriores más Llaves, Cerraduras, MovimientosLlaves y RotulosLlaves). Solo el Administrador recibe las columnas de correo de Usuarios y Personas. Es presentación: todas las cuentas activas todavía pueden leer esos correos en Firestore. La protección del servidor sigue pendiente (D-E6-2).</p><section class="card"><button class="btn primary" data-act="respaldo">Respaldo completo</button><button class="btn" data-act="exportarTodoExcel">Exportar todo a Excel</button>${S.admin&&!S.readonly?'<button class="btn" data-act="uImportar">Importar respaldo…</button>':''}${S.admin&&!S.readonly&&AMBIENTE==='pruebas'?'<button class="btn" data-act="uCargarPruebas">Cargar respaldo de producción en pruebas</button>':''}</section>`;}
 const UI_FILAS=new Map();
-const VISTAS_LISTA=new Set(['espacios','bienes','ciclo','sistemas','fallas','mantenimientos','planes','contratos','ordenesCompra','proveedores','gastos','presupuesto','reposicion','areas','personas','tipos','usuarios']);
+const VISTAS_LISTA=new Set(['espacios','bienes','ciclo','fallas','mantenimientos','planes','contratos','ordenesCompra','proveedores','gastos','presupuesto','reposicion','areas','personas','tipos','usuarios']);
 function menuLateral(){const nav=$('#sidebar'),vista=padreNavegacionFichaUI(UI_NAV.record?.view||S.view),grupo=grupoDe(vista);if(S.menuVista!==vista){S.menuGrupos={[grupo]:true};S.menuVista=vista;}
  const enlace=([v,l])=>`<a href="#${RUTAS[v]}" ${v===vista?'aria-current="page"':''}>${l}${S._badges?.[v]||['espacios','bienes','sistemas'].includes(v)?`<span class="badge">${S._badges?.[v]??({espacios:espacios().length,bienes:bienes().length,sistemas:sistemas().length}[v])}</span>`:''}</a>`;
  nav.innerHTML='<div class="sidebar-brand">'+$('.brand').innerHTML.replace('id="sub"','class="sidebar-sub"')+'</div>'+Object.entries(NAVG).map(([g,G])=>`<details data-menu-grupo="${g}" ${S.menuGrupos?.[g]?'open':''}><summary>${iconoUI({incidencias:'alerta',planificacion:'inv',intervenciones:'mant',control:'eco'}[g]||g)}<span>${G.l}${G.podc?`<small class="podc-funcion">${G.podc}</small>`:''}</span></summary>${G.v.filter(([v])=>!['contratos','listas','usuarios'].includes(v)||S.admin).map(enlace).join('')}</details>`).join('');
@@ -5675,7 +5823,7 @@ function presentarFicha(id,b){const d=$('#drawer'),body=d.querySelector('.dr-b')
  for(const row of [...(datos?.querySelectorAll('dl.kv>div')||[])]){const n=row.querySelector('dt')?.textContent;if(['Agrupador','Grupo de bienes','Categoría','Marca y modelo','N.º de serie / placa'].includes(n))dlTecnico.append(row);else if(n==='Observaciones')notas.append(row);else if(['Fecha de alta','Motivo de baja','Destino'].includes(n))dlEstado.append(row);}
  const opButtons=oper.querySelector('.row.ro-hide');if(opButtons){const tech=opButtons.querySelector('[data-act=datosTecnicos]');if(tech)tecnico.append(tech);}
  const contable=document.createElement('details');contable.className='v2-block contable';contable.innerHTML=`<summary><b>Datos contables (referencia)</b> · ${esc(b.codCont||'Sin código')} · CR ${esc(crActual(b))} · ${money(b.valorHist)}</summary>`;
- const cdl=datos?.querySelector('dl.kv');if(cdl){const row=document.createElement('div');row.innerHTML=`<dt>Clase contable (AF/BM)</dt><dd>${esc(TIPO[b.tipo]||b.tipo||'—')} (${esc(b.tipo||'—')})</dd>`;cdl.prepend(row);for(const r of [...(ubicacion?.querySelectorAll('dl.kv>div')||[])])if(/CR/.test(r.querySelector('dt')?.textContent||''))cdl.append(r);const neto=[...cdl.children].find(r=>r.querySelector('dt')?.textContent==='Valor neto');if(neto)cdl.append(neto);}
+ const cdl=datos?.querySelector('dl.kv');if(cdl){const row=document.createElement('div');row.innerHTML=`<dt>Clase contable (AF/BM)</dt><dd>${esc(TIPO[b.tipo]||b.tipo||'—')} (${esc(b.tipo||'—')})</dd>`;cdl.prepend(row);const rowNc=document.createElement('div');rowNc.dataset.nombreContable='';rowNc.innerHTML=`<dt>Nombre contable</dt><dd>${esc(nombreContableDe(b)||'—')}<small class="muted"> · de la lista oficial de contabilidad; no se edita${b.nombreContable&&b.nombreContable!==b.nombre?' · nombre de uso: '+esc(b.nombre):''}</small></dd>`;cdl.prepend(rowNc);for(const r of [...(ubicacion?.querySelectorAll('dl.kv>div')||[])])if(/CR/.test(r.querySelector('dt')?.textContent||''))cdl.append(r);const neto=[...cdl.children].find(r=>r.querySelector('dt')?.textContent==='Valor neto');if(neto)cdl.append(neto);}
  for(const r of [...(estado?.querySelectorAll('dt')||[])])if(r.textContent==='Tipo')r.parentElement.remove();
  contable.append(...[datos].filter(Boolean));
  const mas=document.createElement('details');mas.className='v2-block';mas.innerHTML='<summary>Más datos</summary>';mas.append(bloqueFichaUI('Costos de mantenimiento',[body.querySelector('[data-economico-bien]')]));
