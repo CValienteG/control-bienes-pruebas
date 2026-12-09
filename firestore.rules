@@ -216,6 +216,8 @@ function txt(v, min, max) { return v is string && v.size() >= min && v.size() <=
 function F(fid) { return /databases/$(db)/documents/fallas/$(fid); }
 function EVT(fid, n) { return /databases/$(db)/documents/fallas/$(fid)/eventos/$('EVT-' + string(n)); }
 function EVI(fid, vid) { return /databases/$(db)/documents/fallas/$(fid)/evidencias/$(vid); }
+function COT(fid, cid) { return /databases/$(db)/documents/fallas/$(fid)/cotizaciones/$(cid); }
+function COM(fid, cid) { return /databases/$(db)/documents/fallas/$(fid)/comunicaciones/$(cid); }
 function OT(id) { return /databases/$(db)/documents/mantenimientos/$(id); }
 function OS(id) { return /databases/$(db)/documents/ordenesCompra/$(id); }
 function sello(m) {
@@ -363,7 +365,12 @@ function camposFieles(a,b,e,cambios) {
  : acc=='descarte' ? (igual(a,b,e,'estado',cambios) && igual(a,b,e,'motivo',cambios) && igual(a,b,e,'uResp',cambios) && igual(a,b,e,'tResp',cambios))
  : acc=='duplicada' ? (igual(a,b,e,'estado',cambios) && igual(a,b,e,'motivo',cambios) && igual(a,b,e,'duplicadaDe',cambios) && igual(a,b,e,'uResp',cambios) && igual(a,b,e,'tResp',cambios))
  : acc=='ubicacion' ? (igual(a,b,e,'ubicacionEspacioId',cambios) && igual(a,b,e,'ubicacionTexto',cambios))
- : acc=='responsable' ? (igual(a,b,e,'responsableId',cambios)) : false;
+ : acc=='responsable' ? (igual(a,b,e,'responsableId',cambios))
+ : acc in ['espera','reanudacion'] ? igual(a,b,e,'espera',cambios)
+ : acc=='requisitos' ? igual(a,b,e,'requisitos',cambios)
+ : acc=='cotizacion' ? igual(a,b,e,'nCotizaciones',cambios)
+ : acc=='seleccion' ? igual(a,b,e,'seleccion',cambios)
+ : acc=='comunicacion' ? igual(a,b,e,'nComunicaciones',cambios) : false;
 }
 function fidelidad(fid,a,b,e,cambios) {
  let ea=etapa(a); let claves=ea==b.etapa?cambios:cambios.union(['etapa'].toSet());
@@ -391,6 +398,7 @@ function accionValida(fid, a, b, e, cambios, rol) {
   // El operador condicional evalúa exclusivamente la acción seleccionada.
   return (rol=='tecnico' ? acc in ['primera_respuesta','medidas_inmediatas','evidencia'] : rol in ['admin','encargado','usuario']) && ((acc in ['area_solicitante','autorizacion','verificacion','conformidad','reapertura'] || (acc=='emision_ot_urgente' && ciclo(a)>1))
   ? n3Accion(fid,a,b,e,cambios,rol)
+  : acc in ['espera','reanudacion','requisitos','cotizacion','seleccion','comunicacion','compromiso'] ? exAccion(fid,a,b,e,cambios,rol)
   : acc == 'plazo' ? (ea == eb && !final(ea) && soloCampo(cambios, 'plazo') && esFecha(b.plazo))
   : acc == 'primera_respuesta' ? (ea == eb && !final(ea) && soloCampo(cambios, 'primeraRespuesta')
       && a.get('primeraRespuesta', null) == null && sello(b.primeraRespuesta))
@@ -477,10 +485,10 @@ function eventoValido(fid,eid,d) {
   && (!existe ? (n==1 && acc=='registro') : (n==antes.get('nEventos',0)+1 && acc!='registro'))
   && d.u==request.auth.uid && d.t==request.time && txt(d.detalle,1,2000)
   && d.keys().hasOnly(['accion','detalle','u','t','prev','despues','refId','evidenciaId','motivo'])
-  && (acc in ['emision_ot','emision_ot_urgente','ot_adicional','os'] ? true : !('refId' in d))
-  && (!('motivo' in d) ? true : (acc in ['area_solicitante','reapertura','reevaluacion'] && txt(d.motivo,1,500)))
+  && (acc in ['emision_ot','emision_ot_urgente','ot_adicional','os','cotizacion','comunicacion','compromiso'] ? true : !('refId' in d))
+  && (!('motivo' in d) ? true : (acc in ['area_solicitante','reapertura','reevaluacion','reanudacion'] && txt(d.motivo,1,500)))
   && (acc in ['evidencia','anulacion_evidencia'] ? true : !('evidenciaId' in d))
-  && (acc=='registro' ? true : (existe && (acc=='anulacion_evidencia' ? true : camposFieles(antes,despues,d,k(antes,despues)))))
+  && (acc=='registro' ? true : (existe && (acc in ['anulacion_evidencia','compromiso'] ? true : camposFieles(antes,despues,d,k(antes,despues)))))
   && contenidoEvento(fid,d,antes,despues,acc);
 }
 
@@ -510,8 +518,9 @@ match /fallas/{fid} {
   match /evidencias/{vid} {
     allow read: if activo();
     allow create: if registraIncidencia()
-      && request.resource.data.keys().hasOnly(['tipo','numero','fecha','enlace','descripcion','u','t','anulada'])
-      && request.resource.data.tipo in ['documento','acta','correo','informe','foto','otro']
+      && request.resource.data.keys().hasOnly(['tipo','numero','fecha','enlace','descripcion','u','t','anulada','ruta','version','docId','estadoDoc'])
+      && request.resource.data.tipo in ['documento','acta','correo','informe','foto','otro','cotizacion','memorando','contrato','plano']
+      && exDocumento(fid,request.resource.data)
       && (request.resource.data.get('numero', null) == null || txt(request.resource.data.numero, 1, 100))
       && (request.resource.data.get('fecha', null) == null || esFecha(request.resource.data.fecha))
       && txt(request.resource.data.descripcion, 1, 500)
@@ -526,6 +535,92 @@ match /fallas/{fid} {
     allow update: if admin() && anulacionEvidenciaValida(fid,vid,resource.data,request.resource.data);
     allow delete: if false;
   }
+  // Paso 5: cotizaciones (solo Administración) y comunicaciones; altas inmutables con evento en la misma operación.
+  match /cotizaciones/{cid} {
+    allow read: if activo();
+    allow create: if admin() && cotizacionNueva(fid,cid,request.resource.data);
+    allow update, delete: if false;
+  }
+  match /comunicaciones/{cid} {
+    allow read: if activo();
+    allow create: if activo() && rol() in ['admin','encargado','usuario'] && comunicacionNueva(fid,cid,request.resource.data);
+    allow update: if activo() && rol() in ['admin','encargado','usuario'] && cierreCompromiso(fid,cid,resource.data,request.resource.data);
+    allow delete: if false;
+  }
+}
+// Inicio cuenta compromisos de todos los expedientes con una sola consulta de grupo.
+match /{ruta=**}/comunicaciones/{cid} {
+  allow read: if activo();
+}
+
+// ---------- Paso 5 · Expediente completo (etapa «Estimate» de openMAINT) ----------
+function exSello(m) { return m.u==request.auth.uid && m.t==request.time; }
+function exDocumento(fid,d) {
+ let v=d.get('version',1);
+ return (d.get('ruta',null)==null || txt(d.ruta,3,500))
+  && v is int && v>=1 && v<=99
+  && (d.get('docId',null)==null ? v==1 : (v>=2 && d.docId is string && exists(EVI(fid,d.docId))))
+  && d.get('estadoDoc','final') in ['borrador','final','firmado'];
+}
+function esperaValida(m) {
+ return m is map && m.keys().hasOnly(['motivo','revisar','evidenciaId','u','t']) && txt(m.motivo,1,500)
+  && esFecha(m.revisar) && m.revisar>=hoyLima() && (m.get('evidenciaId',null)==null || m.evidenciaId is string) && exSello(m);
+}
+function seleccionValida(fid,m) {
+ let c=get(COT(fid,m.cotizacionId)).data;
+ return m is map && m.keys().hasOnly(['cotizacionId','validaHasta','motivo','u','t']) && txt(m.motivo,1,500)
+  && m.cotizacionId is string && c is map && m.get('validaHasta',null)==c.get('validaHasta',null) && exSello(m);
+}
+function exAccion(fid,a,b,e,cambios,rol) {
+ let ea=etapa(a); let acc=e.accion;
+ return ea==b.etapa && (acc in ['comunicacion','compromiso']
+  ? (acc=='comunicacion'
+    ? (soloCampo(cambios,'nComunicaciones') && b.nComunicaciones==a.get('nComunicaciones',0)+1 && b.nComunicaciones<=300
+      && e.refId=='COM-'+string(b.nComunicaciones) && !exists(COM(fid,e.refId)) && getAfter(COM(fid,e.refId)).data.cierre==null)
+    : (cambios.size()==0 && e.refId is string && get(COM(fid,e.refId)).data.cierre==null && getAfter(COM(fid,e.refId)).data.cierre!=null))
+  : (rol=='admin' && !final(ea) && (
+   acc=='espera' ? (ea in ['registrada','evaluada','en_atencion'] && soloCampo(cambios,'espera') && a.get('espera',null)==null && esperaValida(b.espera))
+   : acc=='reanudacion' ? (soloCampo(cambios,'espera') && a.get('espera',null)!=null && b.espera==null && txt(e.get('motivo',''),1,500))
+   : acc=='requisitos' ? (soloCampo(cambios,'requisitos') && b.requisitos is list && b.requisitos.size()>=1 && b.requisitos.size()<=20
+      && (a.get('requisitos',[]).size()==0 || b.requisitos[0:a.requisitos.size()]==a.requisitos))
+   : acc=='cotizacion' ? (soloCampo(cambios,'nCotizaciones') && b.nCotizaciones==a.get('nCotizaciones',0)+1 && b.nCotizaciones<=200
+      && e.refId=='CV-'+string(b.nCotizaciones) && !exists(COT(fid,e.refId)) && getAfter(COT(fid,e.refId)).data.u==request.auth.uid)
+   : acc=='seleccion' ? (soloCampo(cambios,'seleccion') && seleccionValida(fid,b.seleccion))
+   : false)));
+}
+function cotizacionNueva(fid,cid,d) {
+ let n=getAfter(F(fid)).data.get('nCotizaciones',0);
+ return cid=='CV-'+string(n) && n==get(F(fid)).data.get('nCotizaciones',0)+1
+  && d.keys().hasOnly(['cot','version','proveedorId','proveedorTexto','fecha','validaHasta','total','plazoDias','condiciones','cambio','cumple','estadoCumple','evidenciaId','u','t'])
+  && d.cot is int && d.cot>=1 && d.cot<=n && d.version is int && d.version>=1 && d.version<=20
+  && (d.get('proveedorId',null)==null ? txt(d.get('proveedorTexto',''),1,120) : documentoActivo(/databases/$(db)/documents/proveedores/$(d.proveedorId)))
+  && esFecha(d.fecha) && (d.get('validaHasta',null)==null || esFecha(d.validaHasta)) && costoValido(d.total)
+  && (d.get('plazoDias',null)==null || (d.plazoDias is int && d.plazoDias>=0 && d.plazoDias<=3650))
+  && (d.get('condiciones',null)==null || txt(d.condiciones,1,500))
+  && (d.version==1 || txt(d.get('cambio',''),1,500))
+  && (d.get('cumple',null)==null || (d.cumple is map && d.cumple.size()<=20))
+  && d.get('estadoCumple','cumple') in ['cumple','observaciones','no_cumple']
+  && (d.get('evidenciaId',null)==null || exists(EVI(fid,d.evidenciaId)))
+  && exSello(d);
+}
+function comunicacionNueva(fid,cid,d) {
+ let n=getAfter(F(fid)).data.get('nComunicaciones',0); let c=d.get('compromiso',null);
+ return cid=='COM-'+string(n) && n==get(F(fid)).data.get('nComunicaciones',0)+1
+  && d.keys().hasOnly(['fecha','medio','de','para','texto','ruta','compromiso','esperaRespuesta','corrigeA','cierre','u','t'])
+  && d.fecha is string && d.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2})?$')
+  && d.medio in ['correo','llamada','whatsapp','reunion','visita','carta']
+  && txt(d.de,1,120) && txt(d.para,1,120) && txt(d.texto,1,500) && (d.get('ruta',null)==null || txt(d.ruta,3,500))
+  && (c==null || (c is map && c.keys().hasOnly(['quien','que','para']) && txt(c.quien,1,120) && txt(c.que,1,300) && esFecha(c.para)))
+  && d.esperaRespuesta is bool && (d.get('corrigeA',null)==null || exists(COM(fid,d.corrigeA)))
+  && d.get('cierre',null)==null && exSello(d);
+}
+function cierreCompromiso(fid,cid,a,b) {
+ let despues=getAfter(F(fid)).data; let ev=getAfter(EVT(fid,despues.nEventos)).data; let c=b.get('cierre',null);
+ return a.get('cierre',null)==null && (a.get('compromiso',null)!=null || a.get('esperaRespuesta',false)==true)
+  && b.diff(a).affectedKeys().hasOnly(['cierre'])
+  && c is map && c.keys().hasOnly(['tipo','nota','u','t']) && c.tipo in ['cumplido','respondido','sin_efecto']
+  && (c.get('nota',null)==null || txt(c.nota,1,500)) && exSello(c)
+  && despues.nEventos==get(F(fid)).data.get('nEventos',0)+1 && ev.accion=='compromiso' && ev.refId==cid;
 }
 
 // N3. Los datos del ciclo se agregan sin migrar las fallas anteriores.
@@ -634,6 +729,7 @@ function urgenciaPermiteOT(fid,f) {
 function intervencionLigada(col,id,fid) {
  let f=getAfter(F(fid)).data;
  return f.get('estado','')=='aceptada'
+  && (request.method!='create' || f.get('espera',null)==null)
   && (f.get('clase','')=='incidencia' ? etapa(f)=='en_atencion' : true)
   && (!pendienteAutorizacion(f) ? true : (col=='mantenimientos' && f.get('clase','')=='incidencia'
     && f.get('prioridad','')=='critica' && urgenciaVigente(f)

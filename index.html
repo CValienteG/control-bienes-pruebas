@@ -765,6 +765,8 @@ main#main[data-vista="resumen"]{overflow-y:auto}
 .v3-expediente [role=tabpanel] dl>div>dt{font-size:12.5px;color:var(--muted);margin:0}
 .v3-expediente [role=tabpanel] dl>div>dd{margin:0!important;font-size:13.5px;color:var(--ink)}
 .v3-expediente [role=tabpanel] dl{margin:0}
+.v3-expediente [role=tablist]{flex-wrap:nowrap!important;gap:10px!important}.v3-expediente [role=tablist] .btn{font-size:12.5px;white-space:nowrap}
+.ex-espera{border:1px solid #b9cdee;background:#f3f7fd}.ex-sel td{background:var(--accent-soft)}[data-ex-comparativo] td,[data-ex-comunicaciones] td{white-space:normal;vertical-align:top;overflow-wrap:normal;word-break:normal}[data-ex-comparativo] .chip{margin:2px 0}.ex-ruta{font-family:var(--f-mono);font-size:12px;color:var(--muted)}.ex-req{margin:4px 0 8px;padding-left:20px}.ex-versiones{margin:6px 0;padding-left:20px}.ex-docgrupo{margin:0 0 12px}.ex-docgrupo details{margin:4px 0 6px 12px}.ex-reemplazada{opacity:.8}
 .v3-expediente [role=tabpanel] .card{padding:12px 16px;margin:0 0 12px}
 .v3-expediente [role=tabpanel] .card>h3{font-size:14px;margin:0 0 6px;color:var(--ink)}
 .v3-expediente [role=tabpanel] .grid2{gap:12px}
@@ -3159,7 +3161,7 @@ async function exportarTodoExcel(){
    const path=`tomas/${tid}/conteos`,snap=await FS.collection(path).get({source:'server'}),rows={};
    snap.docs.forEach(doc=>{const v=doc.data();if(!v._del)rows[doc.id]=v;});datos[path]=rows;
   }
-  for(const fid of Object.keys(datos.fallas||{}))for(const grupo of ['eventos','evidencias']){const path=`fallas/${fid}/${grupo}`;if(FS){const snap=await FS.collection(path).get({source:'server'});datos[path]=Object.fromEntries(snap.docs.filter(d=>!d.data()._del).map(d=>[d.id,d.data()]));}else datos[path]=structuredClone(S.data[path]||{});}
+  for(const fid of Object.keys(datos.fallas||{}))for(const grupo of ['eventos','evidencias','cotizaciones','comunicaciones']){const path=`fallas/${fid}/${grupo}`;if(FS){const snap=await FS.collection(path).get({source:'server'});datos[path]=Object.fromEntries(snap.docs.filter(d=>!d.data()._del).map(d=>[d.id,d.data()]));}else datos[path]=structuredClone(S.data[path]||{});}
   await l1LeerTodosMovimientos(datos);
   const {sheets,fallas}=tablasNormalizadas(datos,usuarios);
   for(const sh of sheets){if(sh.rows.length>1048576)throw new Error(`La hoja ${sh.name} supera el límite de filas de Excel.`);for(const row of sh.rows)for(const cell of row){const v=cell&&typeof cell==='object'?cell.v:cell;if(typeof v==='string'&&v.length>32767)throw new Error(`La hoja ${sh.name} contiene un texto que supera el límite de Excel (32767 caracteres). No se recortó el texto.`);}}
@@ -3991,9 +3993,9 @@ function n2Integridad(colecciones){
   const ruta='fallas/'+fid,e=etapa(f),estado={registrada:'reportada',evaluada:'reportada',en_atencion:'aceptada',verificada:'aceptada',cerrada:'aceptada',descartada:'descartada',duplicada:'descartada'}[e];
   if(f.origen){const m=C.mantenimientos?.[f.origen.id];if(f.origen.tipo!=='ot'||!m||m.tipo!=='Preventivo'||m.visitaId!==f.origen.visitaId||!C.visitas?.[f.origen.visitaId])agregar(ruta,'Origen de hallazgo inexistente o ajeno.');}
   if(!estado||estado!==f.estado)agregar(ruta,'Estado y etapa incoherentes.');
-  for(const [grupo,campo,prefijo]of [['eventos','nEventos','EVT-'],['evidencias','nEvidencias','EV-']]){
+  for(const [grupo,campo,prefijo]of [['eventos','nEventos','EVT-'],['evidencias','nEvidencias','EV-'],['cotizaciones','nCotizaciones','CV-'],['comunicaciones','nComunicaciones','COM-']]){
    const p=ruta+'/'+grupo,docs=C[p]||{},n=f[campo]??0,ids=Object.keys(docs);
-   if(!Number.isSafeInteger(n)||n<0||(grupo==='eventos'&&campo in f&&n<1)||(grupo==='evidencias'&&n>100))agregar(ruta,'Contador '+campo+' inválido.');
+   if(!Number.isSafeInteger(n)||n<0||(grupo==='eventos'&&campo in f&&n<1)||(grupo==='evidencias'&&n>100)||(grupo==='cotizaciones'&&n>200)||(grupo==='comunicaciones'&&n>300))agregar(ruta,'Contador '+campo+' inválido.');
    else{
     if(ids.length!==n)agregar(p,'El contador '+campo+' no coincide con los documentos.');
     // Acotado por los documentos recibidos: un contador corrupto no bloquea la pantalla.
@@ -4023,7 +4025,7 @@ function n2Integridad(colecciones){
   if(!activo(d)||!d.fallaId)continue;const f=F[d.fallaId],ids=Array.isArray(f?.[campo])?f[campo]:[];
   if(!activo(f)||!ids.includes(id)&&!(col==='mantenimientos'&&(f.mantenimientoId===id||!f.mantenimientoIds?.length&&id==='OT-'+d.fallaId)))agregar(col+'/'+id,'OT/OS con fallaId no listada en su incidencia.');
  }
- for(const p of Object.keys(C))if(/^fallas\/[^/]+\/(eventos|evidencias)$/.test(p)&&!activo(F[p.split('/')[1]])&&Object.keys(C[p]).length)agregar(p,'Subcolección sin incidencia.');
+ for(const p of Object.keys(C))if(/^fallas\/[^/]+\/(eventos|evidencias|cotizaciones|comunicaciones)$/.test(p)&&!activo(F[p.split('/')[1]])&&Object.keys(C[p]).length)agregar(p,'Subcolección sin incidencia.');
  for(const [vid,v]of Object.entries(C.visitas||{})){
   if(!n5PoliticaVisita(v,C).nivel)continue;
   const os=v.osId&&C.ordenesCompra?.[v.osId];if(os?.conformidad?.visitaIds&&!os.conformidad.visitaIds.includes(vid))agregar('visitas/'+vid,'La conformidad de la OS omite esta visita exigente.');
@@ -4035,7 +4037,7 @@ function n2Integridad(colecciones){
 }
 
 async function n2Respaldar(out){
- for(const fid of Object.keys(out.colecciones.fallas||{}))for(const grupo of ['eventos','evidencias']){
+ for(const fid of Object.keys(out.colecciones.fallas||{}))for(const grupo of ['eventos','evidencias','cotizaciones','comunicaciones']){
   const p=`fallas/${fid}/${grupo}`;out.colecciones[p]=await coleccionCR(p);
  }
  out.integridadIncidencias=n2Integridad(out.colecciones);
@@ -4755,6 +4757,8 @@ function n2ValidarAccion(a,b,accion,docs){
  const destino={evaluacion:'evaluada',emision_ot:'en_atencion',emision_ot_urgente:'en_atencion',verificacion:b.verificacion?.resultado==='resuelto'?'verificada':'en_atencion',conformidad:b.conformidad?.resultado==='conforme'?'cerrada':'en_atencion',reapertura:'en_atencion',descarte:'descartada',duplicada:'duplicada'}[accion]||n2Etapa(a);if(n2Etapa(b)!==destino)throw new Error('Transición de etapa no permitida para la acción.');
  const campos=Object.keys(n2Diferencias(a,b).despues).filter(k=>k!=='etapa'),permitidos=N2_CAMPOS[accion];if(!permitidos||campos.some(k=>!permitidos.includes(k)))throw new Error('La acción no corresponde a los campos modificados.');
  if(['area_solicitante','autorizacion','emision_ot_urgente','verificacion','conformidad','reapertura'].includes(accion)){n3ValidarAccion(a,b,accion,docs);return;}
+ if(EX_ACCIONES.includes(accion)){exValidarAccion(a,b,accion,docs);return;}
+ if(a.espera&&['emision_ot','emision_ot_urgente','ot_adicional','os'].includes(accion))throw new Error('El expediente está en espera: reanúdalo antes de emitir OT u OS.');
  const comunes=['plazo','primera_respuesta','medidas_inmediatas','evidencia'];if(!comunes.includes(accion))exigirAdmin();else exigirEscritura();
  if(n2Final(a)&&!['evidencia','anulacion_evidencia'].includes(accion))throw new Error('La etapa final no admite esta modificación.');
  if(b.estado!==({registrada:'reportada',evaluada:'reportada',en_atencion:'aceptada',verificada:'aceptada',cerrada:'aceptada',descartada:'descartada',duplicada:'descartada'}[n2Etapa(b)]))throw new Error('Estado y etapa incoherentes.');
@@ -4789,12 +4793,12 @@ async function n2GuardarAccion(fid,accion,datos,esperada,op={}){return n2Operaci
   exigirEscritura();if(['emision_ot','ot_adicional','os'].includes(accion))fallaPermiteIntervencion(a,accion==='emision_ot'?'emision':'normal');if(!a||jsonEstable(n2Contenido(a))!==jsonEstable(base))throw new Error('La incidencia cambió. Reabre el expediente.');if(evento)throw new Error('El siguiente evento ya existe. Reabre el expediente.');
   const docs=Object.fromEntries(refs.map((p,i)=>[p,valores[i]]));docs.__fid=fid;docs.__motivo=op.atributos?.motivo;
   const r=op.construir?op.construir(a,docs):{datos},b={...a,...r.datos,etapa:r.datos?.etapa||n2Etapa(a),nEventos:n};
-  n2ValidarAccion(a,b,accion,docs);const cambios=accion==='anulacion_evidencia'?r.cambios:n2Diferencias(a,b);
-  if(!Object.keys(cambios.despues).length&&!['anulacion_evidencia'].includes(accion))throw new Error('No hay cambios que registrar.');
+  n2ValidarAccion(a,b,accion,docs);const cambios=['anulacion_evidencia','compromiso'].includes(accion)?r.cambios:n2Diferencias(a,b);
+  if(!Object.keys(cambios.despues||{}).length&&!['anulacion_evidencia','compromiso'].includes(accion))throw new Error('No hay cambios que registrar.');
   const ev={accion,detalle:op.detalle||accion.replaceAll('_',' '),u:S.me,t:n2Sello(),...cambios,...(r.atributos||op.atributos||{})};
   return {writes:[...(r.writes||[]).map(([p,d])=>[p,n2Tipos(d)]),['fallas/'+fid,n2Tipos(b)],[ep,n2Tipos(ev)]],value:{nEventos:n,...(r.value||{})}};
  });
- if(DB){S.data.fallas[fid]=await leerCR('fallas/'+fid);await coleccionCR(`fallas/${fid}/eventos`);if(['evidencia','anulacion_evidencia'].includes(accion))await coleccionCR(`fallas/${fid}/evidencias`);render();}return resultado;
+ if(DB){S.data.fallas[fid]=await leerCR('fallas/'+fid);await coleccionCR(`fallas/${fid}/eventos`);if(['evidencia','anulacion_evidencia'].includes(accion))await coleccionCR(`fallas/${fid}/evidencias`);for(const g of EX_RECARGA[accion]||[])await coleccionCR(`fallas/${fid}/${g}`);render();}return resultado;
  });}
 function n2Bool(v,nombre){if(v===true||v==='si')return true;if(v===false||v==='no')return false;throw new Error('Elige sí o no en '+nombre+'.');}
 async function fallaRegistrarGuardar(fid,d){return n2Operacion('registro',async()=>{
@@ -4909,9 +4913,9 @@ function n2Fecha(v){if(v&&typeof v==='object'){const s=v.seconds??v._seconds;if(
 function n2Provisional(f){const u=n2Ubicacion(f);return !u.ubicacionEspacioId||!n2Activo(S.data.espacios?.[u.ubicacionEspacioId])||S.data.espacios[u.ubicacionEspacioId].nivel!=='ambiente';}
 function n2CriticaAbierta(f){return fallaPrioridad(f)==='critica'&&fallaPendiente(f);}
 function n2EtapaTexto(f){if(f.clase==='incidencia')return n2Etapa(f)==='en_atencion'&&fallaEstado(f)==='sin_atencion'?'Aceptada sin atención':N2_ETAPAS[n2Etapa(f)]||'Etapa no disponible';return fallaEstado(f)==='atendida'?'Atendida, sin verificación registrada':n2Etapa(f)==='evaluada'&&n2PendienteAutorizacion(f)?'Evaluada · pendiente de autorización':fallaEstado(f)==='sin_atencion'?'Aceptada sin atención':N2_ETAPAS[n2Etapa(f)]||'Etapa no disponible';}
-function n2Alertas(f){return `${n2CriticaAbierta(f)?'<p class="banner" style="border-color:var(--bad);color:var(--bad)" role="alert">⚠ CRÍTICA · protege a las personas y las instalaciones; registra las medidas inmediatas.</p>':''}${n2PendienteAutorizacion(f)?'<p class="banner warn" role="status">⚠ Pendiente de autorización. Solo un documento identificado del ciclo y evaluación vigentes acredita. No permite OS; una Crítica puede emitir su OT urgente.</p>':''}${f.clase==='incidencia'&&f.autorizacion?.decision==='autorizada'&&!n3Acreditada(f)?'<p class="banner warn">Respaldo insuficiente: falta documento identificado del ciclo y evaluación vigentes.</p>':''}${n3Regularizar(f)?`<p class="banner warn">${n3Denegada(f)?'Regularización denegada':'Por regularizar'} · no se puede cerrar. ${n3Denegada(f)?'Las OT existentes pueden editarse o cancelarse; no se emiten OT nuevas.':'Registra la autorización identificada de Administración.'}</p>`:''}${n2Provisional(f)?'<p class="banner">◈ Ubicación provisional · falta identificar un ambiente.</p>':''}${fallaAtrasada(f)?`<p class="banner" style="color:var(--bad)">Plazo de solución vencido: ${fmtD(f.plazo)}.</p>`:''}`;}
+function n2Alertas(f){return `${exEsperaHtml(f)}${n2CriticaAbierta(f)?'<p class="banner" style="border-color:var(--bad);color:var(--bad)" role="alert">⚠ CRÍTICA · protege a las personas y las instalaciones; registra las medidas inmediatas.</p>':''}${n2PendienteAutorizacion(f)?'<p class="banner warn" role="status">⚠ Pendiente de autorización. Solo un documento identificado del ciclo y evaluación vigentes acredita. No permite OS; una Crítica puede emitir su OT urgente.</p>':''}${f.clase==='incidencia'&&f.autorizacion?.decision==='autorizada'&&!n3Acreditada(f)?'<p class="banner warn">Respaldo insuficiente: falta documento identificado del ciclo y evaluación vigentes.</p>':''}${n3Regularizar(f)?`<p class="banner warn">${n3Denegada(f)?'Regularización denegada':'Por regularizar'} · no se puede cerrar. ${n3Denegada(f)?'Las OT existentes pueden editarse o cancelarse; no se emiten OT nuevas.':'Registra la autorización identificada de Administración.'}</p>`:''}${n2Provisional(f)?'<p class="banner">◈ Ubicación provisional · falta identificar un ambiente.</p>':''}${fallaAtrasada(f)?`<p class="banner" style="color:var(--bad)">Plazo de solución vencido: ${fmtD(f.plazo)}.</p>`:''}`;}
 function n2Boton(act,id,texto,ayuda,clase=''){return `<button type="button" class="btn ${clase}" data-act="${act}" data-id="${esc(id)}" title="${esc(ayuda)}">${texto}</button>`;}
-function n2Siguiente(f){if(S.readonly)return '';if(f.clase==='incidencia'){const c=n3Siguiente(f);if(c)return c;}let a,t,h;
+function n2Siguiente(f){if(S.readonly)return '';if(f.espera&&!n2Final(f))return S.admin?n2Boton('exReanudar',f.id,'Reanudar','El expediente está en espera; reanúdalo para continuar. Solo Administración.','primary'):'';if(f.clase==='incidencia'){const c=n3Siguiente(f);if(c)return c;}let a,t,h;
  if(!n2Final(f)&&n2CriticaAbierta(f)&&!f.medidasInmediatas){a='fMedidas';t='Registrar medidas inmediatas';h='Registra los hechos de seguridad una sola vez; no crea gasto, OT ni OS.';}
  else if(!n2Final(f)&&!f.plazo){a='fEditarPlazo';t='Registrar plazo de solución';h='La fecha es editable y no representa un plazo institucional.';}
  else if(S.admin&&n2Etapa(f)==='registrada'){a='fEvaluar';t='Evaluar incidencia';h='Registra diagnóstico, procedencia y cuatro datos antes de decidir la intervención.';}
@@ -4935,16 +4939,16 @@ function n2EvidenciasHtml(f){const E=S.data[`fallas/${f.id}/evidencias`]||{},ids
 }
 function n2IntervencionesHtml(f){return `${n2PreparadaHtml(f)}<h3>Órdenes de trabajo</h3><p>${fallaAvance(f)}</p>${n2OTIds(f.id,f).map(id=>{const m=S.data.mantenimientos[id];return `<p>${n2Boton('fVerOT',id,esc(id),'Consulta la OT y su estado actual.')} · ${esc(m?otNombre(m)+' · '+(MEST[m.estado]?.l||m.estado):'No disponible')}</p>`;}).join('')}<h3>Órdenes de servicio</h3><p>${fallaOSHtml(f)}</p>${S.admin&&!S.readonly&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)?`<div class="row">${n2Boton('fNuevaOT',f.id,'Crear otra OT','Agrega una sola OT al final, conservando las referencias anteriores.')}${n2Boton('fCrearOS',f.id,'Crear OS','Crea una OS borrador enlazada y registra su referencia.')}</div>`:''}${fallaEstado(f)==='atendida'&&!f.clase?'<p>Atendida, sin verificación registrada.</p>':''}`;}
 function n2ResumenHtml(f){const u=n2Ubicacion(f),e=f.evaluacion||{},ots=n2OTIds(f.id,f).map(id=>S.data.mantenimientos[id]).filter(Boolean),real=ots.filter(m=>m.estado==='completado'&&Number.isFinite(m.costo)&&m.costo>=0).reduce((a,m)=>a+m.costo,0),E=Object.keys(S.data[`fallas/${f.id}/evidencias`]||{}).length;
- const acciones=!S.readonly&&!n2Final(f)?`${!f.primeraRespuesta?n2Boton('fPrimeraRespuesta',f.id,'Registrar primera respuesta','Registra una primera actuación, una sola vez.'):''}${!f.medidasInmediatas?n2Boton('fMedidas',f.id,'Registrar medidas inmediatas','Hechos de seguridad; no crea órdenes ni gasto.'):''}${n2Boton('fEditarPlazo',f.id,'Cambiar plazo','Registra el plazo anterior y el nuevo.')}${S.admin?n2Boton('fUbicacion',f.id,'Precisar ubicación','Registra la ubicación anterior y la nueva.')+n2Boton('fResponsable',f.id,'Cambiar responsable','Asigna una persona activa y conserva el dato anterior.'):''}`:'';
+ const acciones=!S.readonly&&!n2Final(f)?`${!f.primeraRespuesta?n2Boton('fPrimeraRespuesta',f.id,'Registrar primera respuesta','Registra una primera actuación, una sola vez.'):''}${!f.medidasInmediatas?n2Boton('fMedidas',f.id,'Registrar medidas inmediatas','Hechos de seguridad; no crea órdenes ni gasto.'):''}${n2Boton('fEditarPlazo',f.id,'Cambiar plazo','Registra el plazo anterior y el nuevo.')}${S.admin?n2Boton('fUbicacion',f.id,'Precisar ubicación','Registra la ubicación anterior y la nueva.')+n2Boton('fResponsable',f.id,'Cambiar responsable','Asigna una persona activa y conserva el dato anterior.')+(!f.espera&&['registrada','evaluada','en_atencion'].includes(n2Etapa(f))?n2Boton('exEspera',f.id,'Poner en espera','Solo Administración. Detiene la emisión de OT y OS; el plazo sigue corriendo.'):''):''}`:'';
  return `${n3ControlHtml(f)}<div class="grid2"><section class="card"><h3>Planificación</h3><dl>${n2Dato('Clase',esc(f.clase||'incidencia'))}${n2Dato('Prioridad',esc(FALLA_PRI[fallaPrioridad(f)]))}${n2Dato('Plazo de solución',f.plazo?fmtD(f.plazo):'Sin plazo')}${n2Dato('Objetivo de primera respuesta',f.respuestaHasta?fmtD(f.respuestaHasta):'No fijado')}${n2Dato('Primera respuesta',f.primeraRespuesta?esc(f.primeraRespuesta.texto)+' · '+n2Fecha(f.primeraRespuesta.t):'Sin registro')}${n2Dato('Medidas inmediatas',f.medidasInmediatas?esc(f.medidasInmediatas.texto)+' · '+n2Fecha(f.medidasInmediatas.t):'Sin registro')}${n2Dato('Fecha de evaluación',e.t?n2Fecha(e.t):'Sin evaluación')}${n2Dato('Costo estimado',f.costoEstimado==null?'Sin estimado':money(f.costoEstimado))}${n2Dato('Área del gasto',esc(S.data.areas?.[f.areaGastoId]?.nombre||f.areaGastoId||'Sin asignar'))}</dl></section><section class="card"><h3>Organización</h3><dl>${n2Dato('Objetivos',fallaObjetivosHtml(f))}${n2Dato('Ubicación',esc(u.ubicacionEspacioId?espacioNombre(u.ubicacionEspacioId):'Sin espacio')+(u.ubicacionTexto?'<br>'+esc(u.ubicacionTexto):''))}${n2Dato('Responsable',esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar'))}${n2Dato('Ejecutor',esc(e.ejecutor||'Sin evaluación'))}${n2Dato('Cobertura',esc(e.cobertura||'Sin evaluación'))}${n2Dato('Garantía',esc(e.garantia||'Sin evaluación'))}</dl></section><section class="card"><h3>Dirección</h3>${n2PreparadaHtml(f)}<p>${fallaAvance(f)}</p><p>${fallaOSHtml(f)}</p></section><section class="card"><h3>Control</h3><p>Costo real de OT completadas: <b>${money(real)}</b></p><p>Estimado: ${f.costoEstimado==null?'Sin estimado':money(f.costoEstimado)}</p><p>${E} referencias documentales</p>${f.clase==='incidencia'?'<p>Administración verifica; el área solicitante otorga la conformidad.</p>':'<p>Atención calculada por las OT; se conserva el registro anterior.</p>'}</section></div><div class="row" style="flex-wrap:wrap">${acciones}${S.admin&&!S.readonly&&['evaluada','en_atencion'].includes(n2Etapa(f))?n2Boton('fEvaluar',f.id,'Reevaluar','Registra una evaluación con autor y hora del servidor.')+((n2Etapa(f)==='evaluada'&&f.evaluacion?.procede)?n2Boton('fPreparar',f.id,'Preparar intervención','Guarda la planificación sin emitir órdenes ni autorización.'):''):''}</div>`;
 }
-function v3ProcesoHtml(f){const e=n2Etapa(f),orden=['registrada','evaluada','en_atencion',...(f.clase==='incidencia'?['verificada','cerrada']:[])],fin=['descartada','duplicada'].includes(e),pos=f.clase||fallaEstado(f)!=='atendida'?orden.indexOf(e):orden.length,pasos=orden.map((et,k)=>({t:N2_ETAPAS[et],c:fin?'':k<pos?'hecho':k===pos?'actual':''}));if(!f.clase)pasos.push({t:'Atendida, sin verificación registrada',c:fallaEstado(f)==='atendida'?'actual':''});if(fin)pasos.push({t:N2_ETAPAS[e],c:'actual fin'});
+function v3ProcesoHtml(f){const e=n2Etapa(f),orden=['registrada','evaluada','en_atencion',...(f.clase==='incidencia'?['verificada','cerrada']:[])],fin=['descartada','duplicada'].includes(e),pos=f.clase||fallaEstado(f)!=='atendida'?orden.indexOf(e):orden.length,pasos=orden.map((et,k)=>({t:N2_ETAPAS[et],c:fin?'':k<pos?'hecho':k===pos?'actual':''}));if(!f.clase)pasos.push({t:'Atendida, sin verificación registrada',c:fallaEstado(f)==='atendida'?'actual':''});if(fin)pasos.push({t:N2_ETAPAS[e],c:'actual fin'});if((f.nCotizaciones||0)>0&&!fin)pasos.splice(2,0,{t:'Cotizaciones y selección',c:f.seleccion&&pos>=1?'hecho':''});
  return `<nav aria-label="Etapas de la incidencia" class="v3-proceso">${pasos.map((p,k)=>`<span class="v3-proceso-paso ${p.c}"${p.c.includes('actual')?' aria-current="step"':''}><i aria-hidden="true">${p.c==='hecho'?'✓':k+1}</i><span>${esc(p.t)}</span></span>`).join('')}</nav>`;}
-function n2FichaHtml(f){const tabs=['Resumen','Evaluación','Intervenciones','Evidencia','Historial'],tab=S.n2Tabs?.[f.id]||'Resumen',registro=S.data[`fallas/${f.id}/eventos`]?.['EVT-1'],duplicadas=fallas().filter(x=>x.duplicadaDe===f.id),contenido={Resumen:()=>n2ResumenHtml(f),'Evaluación':()=>n2EvaluacionHtml(f),Intervenciones:()=>n2IntervencionesHtml(f),Evidencia:()=>n2EvidenciasHtml(f),Historial:()=>n2HistorialHtml(f)};
- return `<div data-n2-ficha="${esc(f.id)}" class="v3-expediente" style="min-width:0;overflow-wrap:anywhere"><header class="v3-exp-cab"><div class="v3-exp-meta"><span class="v3-exp-id">${esc(f.id)}</span>${v3PrioridadChip(f)}${f.clase==='incidencia'&&n3Ciclo(f)>1?`<span class="chip c-info">Ciclo ${n3Ciclo(f)}</span>`:''}<span class="muted">${esc(f.clase||'incidencia')}</span></div><p class="v3-exp-titulo" role="heading" aria-level="3">${esc(f.texto)}</p><dl class="v3-exp-datos"><div><dt>Etapa</dt><dd>${esc(n2EtapaTexto(f))}</dd></div><div><dt>Responsable</dt><dd>${esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar')}</dd></div><div><dt>Plazo de solución</dt><dd${fallaAtrasada(f)?' class="v3-vencido"':''}>${f.plazo?fmtD(f.plazo):'Sin plazo'}</dd></div><div><dt>Dónde</dt><dd>${v3Donde(f)}</dd></div><div><dt>${registro?.accion==='registro'?'Registro oficial':'Registro anterior'}</dt><dd>${registro?.accion==='registro'?n2Fecha(registro.t):n2Fecha(f.t)+'<small class="muted"> · reconstruido de datos anteriores</small>'}</dd></div></dl>${v3ProcesoHtml(f)}${(sig=>sig?`<div class="v3-siguiente"><div><span>${n2Final(f)?'Acción disponible':'Siguiente paso'}</span><p>${(sig.match(/title="([^"]*)"/)||[])[1]||''}</p></div><div class="v3-siguiente-acc">${sig}</div></div>`:'')(n2Siguiente(f))}</header>${n2Alertas(f)}${f.duplicadaDe?`<p>Duplicada de ${n2Boton('fSeguimiento',f.duplicadaDe,esc(f.duplicadaDe),'Abre la incidencia de referencia.')}</p>`:''}${duplicadas.length?`<p>Incidencias duplicadas: ${duplicadas.map(x=>n2Boton('fSeguimiento',x.id,esc(x.id),'Abre la incidencia que señala este expediente.')).join(' ')}</p>`:''}${f.motivo?`<p>Motivo: ${esc(f.motivo)}</p>`:''}<div role="tablist" class="row" style="flex-wrap:wrap">${tabs.map(t=>`<button type="button" class="btn ${tab===t?'primary':''}" role="tab" aria-selected="${tab===t}" data-ui="n2Tab" data-id="${esc(f.id)}" data-tab="${t}" title="Consulta ${t.toLowerCase()}; no guarda cambios">${t}</button>`).join('')}<button type="button" class="btn" data-ui="n2Recargar" data-id="${esc(f.id)}" title="Vuelve a leer el expediente, eventos y evidencias del servidor">Recargar</button></div><section role="tabpanel" style="min-width:0">${contenido[tab]()}</section></div>`;
+function n2FichaHtml(f){const tabs=['Resumen','Evaluación','Cotizaciones','Intervenciones','Comunicaciones','Evidencia','Historial'],tab=S.n2Tabs?.[f.id]||'Resumen',registro=S.data[`fallas/${f.id}/eventos`]?.['EVT-1'],duplicadas=fallas().filter(x=>x.duplicadaDe===f.id),contenido={Resumen:()=>n2ResumenHtml(f),'Evaluación':()=>n2EvaluacionHtml(f),Intervenciones:()=>n2IntervencionesHtml(f),Evidencia:()=>exDocumentosHtml(f),Historial:()=>n2HistorialHtml(f),Cotizaciones:()=>exCotizacionesHtml(f),Comunicaciones:()=>exComunicacionesHtml(f)};
+ return `<div data-n2-ficha="${esc(f.id)}" class="v3-expediente" style="min-width:0;overflow-wrap:anywhere"><header class="v3-exp-cab"><div class="v3-exp-meta"><span class="v3-exp-id">${esc(f.id)}</span>${v3PrioridadChip(f)}${f.clase==='incidencia'&&n3Ciclo(f)>1?`<span class="chip c-info">Ciclo ${n3Ciclo(f)}</span>`:''}<span class="muted">${esc(f.clase||'incidencia')}</span></div><p class="v3-exp-titulo" role="heading" aria-level="3">${esc(f.texto)}</p><dl class="v3-exp-datos"><div><dt>Etapa</dt><dd>${esc(n2EtapaTexto(f))}</dd></div><div><dt>Responsable</dt><dd>${esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar')}</dd></div><div><dt>Plazo de solución</dt><dd${fallaAtrasada(f)?' class="v3-vencido"':''}>${f.plazo?fmtD(f.plazo):'Sin plazo'}</dd></div><div><dt>Dónde</dt><dd>${v3Donde(f)}</dd></div><div><dt>${registro?.accion==='registro'?'Registro oficial':'Registro anterior'}</dt><dd>${registro?.accion==='registro'?n2Fecha(registro.t):n2Fecha(f.t)+'<small class="muted"> · reconstruido de datos anteriores</small>'}</dd></div></dl>${v3ProcesoHtml(f)}${(sig=>sig?`<div class="v3-siguiente"><div><span>${n2Final(f)?'Acción disponible':'Siguiente paso'}</span><p>${(sig.match(/title="([^"]*)"/)||[])[1]||''}</p></div><div class="v3-siguiente-acc">${sig}</div></div>`:'')(n2Siguiente(f))}</header>${n2Alertas(f)}${f.duplicadaDe?`<p>Duplicada de ${n2Boton('fSeguimiento',f.duplicadaDe,esc(f.duplicadaDe),'Abre la incidencia de referencia.')}</p>`:''}${duplicadas.length?`<p>Incidencias duplicadas: ${duplicadas.map(x=>n2Boton('fSeguimiento',x.id,esc(x.id),'Abre la incidencia que señala este expediente.')).join(' ')}</p>`:''}${f.motivo?`<p>Motivo: ${esc(f.motivo)}</p>`:''}<div role="tablist" class="row" style="flex-wrap:wrap">${tabs.map(t=>`<button type="button" class="btn ${tab===t?'primary':''}" role="tab" aria-selected="${tab===t}" data-ui="n2Tab" data-id="${esc(f.id)}" data-tab="${t}" title="Consulta ${t==='Evidencia'?'documentos':t.toLowerCase()}; no guarda cambios">${exEtiquetaTab(f,t)}</button>`).join('')}<button type="button" class="btn" data-ui="n2Recargar" data-id="${esc(f.id)}" title="Vuelve a leer el expediente, eventos y evidencias del servidor">Recargar</button></div><section role="tabpanel" style="min-width:0">${contenido[tab]()}</section></div>`;
 }
 function n2PintarFicha(id){const el=$('#modal [data-n2-ficha]');if(!el||el.dataset.n2Ficha!==id)return;const f=S.data.fallas?.[id];if(f){el.outerHTML=n2FichaHtml({...f,id});aplicarPermisos();}}
-async function n2LeerDetalle(id){S.n2Cargando||={};S.n2Cargando[id]=true;try{const f=await leerCR('fallas/'+id);if(!f)throw new Error('La incidencia no está disponible.');S.data.fallas[id]=f;await Promise.all([coleccionCR(`fallas/${id}/eventos`),coleccionCR(`fallas/${id}/evidencias`)]);return f;}finally{S.n2Cargando[id]=false;n2PintarFicha(id);}}
+async function n2LeerDetalle(id){S.n2Cargando||={};S.n2Cargando[id]=true;try{const f=await leerCR('fallas/'+id);if(!f)throw new Error('La incidencia no está disponible.');S.data.fallas[id]=f;await Promise.all([coleccionCR(`fallas/${id}/eventos`),coleccionCR(`fallas/${id}/evidencias`),coleccionCR(`fallas/${id}/cotizaciones`),coleccionCR(`fallas/${id}/comunicaciones`)]);return f;}finally{S.n2Cargando[id]=false;n2PintarFicha(id);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ui=n2Tab],[data-ui=n2Recargar]');if(!b)return;const id=b.dataset.id;if(b.dataset.ui==='n2Tab'){S.n2Tabs||={};S.n2Tabs[id]=b.dataset.tab;n2PintarFicha(id);}else n2LeerDetalle(id).catch(err=>{console.error('Leer incidencia',err);toast('Motivo: '+err.message);});});
 function n2Formulario(id,title,fields,guardar,op={}){exigirEscritura();const f=n2Contenido(S.data.fallas?.[id]);if(!f)return toast('La incidencia no está disponible.');openForm({title,note:op.note||esc(id),fields,wide:!!op.wide,ok:op.ok||'Guardar',submit:async v=>{await guardar(v,f);toast('Incidencia actualizada.');}});}
 const n2EspaciosOpts=()=>[['','Sin espacio identificado'],...vivos(S.data.espacios||{}).filter(n2Activo).map(e=>[e.id,espacioNombre(e.id)]).sort((a,b)=>a[1].localeCompare(b[1],'es'))];
@@ -5036,7 +5040,7 @@ function n5TiposNuevos(path,d){
  if(/^tomas\/[^/]+\/actasCR\/[^/]+\/filas\/[^/]+$/.test(path)&&d.bien?.criticoSello)out={...out,bien:{...d.bien,criticoSello:n2Tipos(d.bien.criticoSello)}};
  return out;
 }
-function n2Metadatos(path,d){const nuevo=n5TiposNuevos(path,d);return /^fallas\/[^/]+\/(eventos|evidencias)\/[^/]+$/.test(path)?nuevo:{...nuevo,_m:TS()};}
+function n2Metadatos(path,d){const nuevo=n5TiposNuevos(path,d);return /^fallas\/[^/]+\/(eventos|evidencias|cotizaciones|comunicaciones)\/[^/]+$/.test(path)?nuevo:{...nuevo,_m:TS()};}
 function ocGuardar(id,d,esperada,fallaEsperada){const fn=()=>ocGuardarContenido(id,d,esperada,fallaEsperada);return d.fallaId||esperada?.fallaId?n2Operacion('guardar OS',fn):fn();}
 function ocForm(id,semilla=null){const o=id?S.data.ordenesCompra?.[id]:semilla;if(!o?.fallaId)return ocFormContenido(id,semilla);return n2Operacion('abrir OS',async()=>{await n2IntervencionVerificar(o.fallaId);return ocFormContenido(id,semilla);});}
 function fallaOTIds(f){const ids=[...new Set([...(f?.mantenimientoIds||[]),...(f?.mantenimientoId?[f.mantenimientoId]:[])])],fid=f?.id||Object.keys(S.data.fallas||{}).find(id=>S.data.fallas[id]===f);if(!ids.length&&fid&&S.data.mantenimientos?.['OT-'+fid]?.fallaId===fid)ids.push('OT-'+fid);return ids;}
@@ -5072,7 +5076,7 @@ Object.assign(ACT,{
 document.addEventListener('change',e=>{if(e.target.matches?.('[data-inc-anio]')){S.incAnio=e.target.value;ACT.b2IncReporte();}});
 function fallaEtiquetas(f){return chip(n2EtapaTexto(f),'c-info')+(f.clase==='incidencia'?' '+chip(incClasifTexto(f),f.clasif?'nodot':'c-warn'):'')+' '+chip(FALLA_PRI[fallaPrioridad(f)],['critica','alta'].includes(fallaPrioridad(f))?'c-bad':'')+(fallaEstado(f)==='sin_atencion'?'<span class="small muted">Todas sus OT fueron canceladas</span>':'')+(n2CriticaAbierta(f)?' '+chip('⚠ CRÍTICA ABIERTA','c-bad'):'')+(n2PendienteAutorizacion(f)?' '+chip('⚠ Pendiente de autorización','c-warn'):'')+(n3Regularizar(f)?' '+chip(n3Denegada(f)?'Regularización denegada':'Por regularizar','c-warn'):'')+(n2Provisional(f)?' '+chip('◈ Ubicación provisional','c-warn'):'')+(fallaAtrasada(f)?' '+chip(`ATRASADA · venció hace ${-daysFrom(f.plazo)} días`,'c-bad'):'');}
 /* N4: consultas y filtros URL. Los guardados y validadores de N2 no cambian. */
-const N4_FILTROS_URL=['etapa','prioridad','espacio','responsable','autorizacion','emision','criticas','atrasadas','estado','verificar','regularizacion','tipo','q'];
+const N4_FILTROS_URL=['etapa','prioridad','espacio','responsable','autorizacion','emision','criticas','atrasadas','estado','verificar','regularizacion','tipo','q','espera','compromiso','respuesta','cotizacion'];
 const N4_BANDEJAS=[
  ['criticas','Críticas abiertas',{criticas:'si'}],
  ['pedidos','Pedidos abiertos',{tipo:'extraordinaria',estado:'pendientes'}],
@@ -5087,7 +5091,7 @@ const N4_BANDEJAS=[
  ['regularizacion','Autorización por regularizar',{regularizacion:'pendiente'}]
 ];
 function n4ListaParaEmitir(f){
- if(n2Etapa(f)!=='evaluada'||n2OTIds(f.id,f).length||(f.osIds||[]).length)return false;
+ if(f.espera||n2Etapa(f)!=='evaluada'||n2OTIds(f.id,f).length||(f.osIds||[]).length)return false;
  try{
   fallaPermiteIntervencion(f,'emision');
   if(!f.ubicacionEspacioId&&!f.espacioId||!n2PreparacionCoherente(f))return false;
@@ -5112,6 +5116,7 @@ function n4CoincideIncidencia(f,p={}){
  else if(p.espacio&&f.espacioId!==p.espacio&&n2Ubicacion(f).ubicacionEspacioId!==p.espacio)return false;
  if(p.responsable&&(f.responsableId||'sin_asignar')!==p.responsable)return false;
  if(p.estado&&!fallaFiltra(f,p.estado))return false;
+ if(!exCoincide(f,p))return false;
  return true;
 }
 function n4FiltrosIncidencias(p=S.n4Filtros||{}){return Object.keys(p).length?p:{estado:'pendientes'};}
@@ -5416,7 +5421,7 @@ Object.assign(ACT,{
 for(const a of ['fAutorizar','fUrgente','fVerificar','fReabrir'])ADMIN_ACT.add(a);
 
 const COLS=['bienes','mantenimientos','tomas','sistemas','equipos','planos','config','espacios','areas','personas','tiposBien','dudas','proveedores','planesPreventivos','fallas','presupuestos','ordenesCompra','visitas','contratos','registrosContables','conciliacionNotas','informesInventario'];
-const PATH_OK = p => ['llaves','cerraduras'].includes(p) || /^llaves\/[^/]+\/movimientos$/.test(p) || COLS.includes(p) || /^fallas\/[^/]+\/(eventos|evidencias)$/.test(p) || /^informesInventario\/[^/]+\/partes$/.test(p) || /^registrosContables\/[^/]+\/partes$/.test(p) || /^tomas\/[^/]+\/conteos$/.test(p);
+const PATH_OK = p => ['llaves','cerraduras'].includes(p) || /^llaves\/[^/]+\/movimientos$/.test(p) || COLS.includes(p) || /^fallas\/[^/]+\/(eventos|evidencias|cotizaciones|comunicaciones)$/.test(p) || /^informesInventario\/[^/]+\/partes$/.test(p) || /^registrosContables\/[^/]+\/partes$/.test(p) || /^tomas\/[^/]+\/conteos$/.test(p);
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
 const LOGO='<svg width="40" height="40" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="var(--accent)"/><path d="M8 9h12M8 14h12M8 19h7" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="19" r="2" fill="var(--accent-ink)"/></svg>';
 function gate(html){ let g=$('#gate'); if(!g){ g=document.createElement('div'); g.id='gate'; g.className='gate'; document.body.appendChild(g); } g.innerHTML=html?`<div class="gate-card">${LOGO}<h1>Control de Bienes</h1><div class="small muted" style="margin-top:-6px">Sociedad Bíblica Peruana</div>${html}</div>`:''; g.hidden=!html; document.body.classList.toggle('gated',!!html); const f=g.querySelector('input'); f&&f.focus(); }
@@ -5520,7 +5525,7 @@ async function documentosPruebas(){
   exigirProyectoPruebas();const rutas=new Set();
   for(const c of [...COLS,'llaves','cerraduras']){const snap=await FS.collection(c).get({source:'server'});snap.docs.forEach(d=>rutas.add(d.ref.path));}
   // También encuentra descendientes huérfanos (borrar un padre no borra sus hijos).
-  for(const grupo of ['conteos','actasCR','filas','partes','eventos','evidencias','movimientos']){
+  for(const grupo of ['conteos','actasCR','filas','partes','eventos','evidencias','movimientos','comunicaciones']){
     const snap=await FS.collectionGroup(grupo).get({source:'server'});
     for(const d of snap.docs)if(rutaRespaldoPruebas(d.ref.parent.path))rutas.add(d.ref.path);
   }
@@ -5578,7 +5583,7 @@ const PLANO_IMG = id => /^LIM-(S2|S1|SM|P[1-5]|AZ)$/.test(id) ? `${id}.png` : nu
 function respaldoResumen(j){ const out=[]; let n=0; for(const [p,docs] of Object.entries(j.colecciones||{})){ if(!PATH_OK(p)) continue; const k=Object.keys(docs||{}).length; n+=k; if(!p.includes('/')) out.push([p,k]); } const nc=Object.entries(j.colecciones||{}).filter(([p])=>/\/conteos$/.test(p)).reduce((a,[,d])=>a+Object.keys(d).length,0); return {n,out,nc}; }
 async function importarRespaldo(j,onProg){
   exigirAdmin();
-  if(Object.entries(j.colecciones||{}).some(([p,d])=>/^fallas\/[^/]+\/(eventos|evidencias)$/.test(p)&&Object.keys(d||{}).length)||Object.values(j.colecciones?.fallas||{}).some(f=>f.nEventos>0))throw new Error('Motivo: la restauración de expedientes N2 está pendiente del procedimiento O-1. No se importó ningún registro.');
+  if(Object.entries(j.colecciones||{}).some(([p,d])=>/^fallas\/[^/]+\/(eventos|evidencias|cotizaciones|comunicaciones)$/.test(p)&&Object.keys(d||{}).length)||Object.values(j.colecciones?.fallas||{}).some(f=>f.nEventos>0))throw new Error('Motivo: la restauración de expedientes N2 está pendiente del procedimiento O-1. No se importó ningún registro.');
   if(Object.values(S.data.tomas||{}).some(esAnual)||Object.values(j.colecciones?.tomas||{}).some(esAnual))throw new Error('La restauración de una toma anual requiere revisión de sus actas y fichas. No se importó ningún registro; conserva el respaldo completo.');
   const items=[]; for(const [p,docs] of Object.entries(j.colecciones||{})){ if(!PATH_OK(p)) continue; for(const [id,d] of Object.entries(docs||{})){ const x={...d}; delete x._m; delete x._del; if(p==='bienes'&&x.crTomaCod!=null){ const lbl=String(x.crToma||''); x.crToma=String(x.crTomaCod); if(!x.crTomaNombre) x.crTomaNombre=lbl.includes(' — ')?lbl.split(' — ').slice(1).join(' — '):lbl; delete x.crTomaCod; } if(p==='config'&&id==='crPrioridad'&&x.map&&!x.crs){ x.crs=Object.fromEntries(Object.entries(x.map).map(([c,v])=>[String(c),{nombre:String(v.nombre||'').split(' — ').slice(1).join(' — ')||String(v.nombre||c),prioridad:Number(v.p)}])); delete x.map; } if(p==='planos'){ const f=PLANO_IMG(id); if(f) x.img=f; else if(x.img && !/^(data:|planos\/|LIM-[A-Z0-9]+\.png$)/.test(x.img)) x.img=null; } items.push([p,id,x]); } }
   let done=0; for(let i=0;i<items.length;i+=400){ exigirAdmin(); const b=FS.batch(); items.slice(i,i+400).forEach(([p,id,x])=>b.set(FS.collection(p).doc(id),{...x,_m:TS()})); await retry(()=>b.commit()); done+=Math.min(400,items.length-i); onProg&&onProg(done,items.length); }
@@ -5948,6 +5953,228 @@ document.addEventListener('change',e=>{
  }
 });
 
+/* ===== Paso 5 · Expediente completo (etapa «Estimate» de openMAINT) =====
+   openMAINT: apertura → clasificación y aprobación → pedido de cotizaciones (opcional) → selección del proveedor → órdenes.
+   Todo se guarda con n2GuardarAccion: una transacción con evento nuevo. Las altas de cotizaciones y comunicaciones son inmutables. */
+const EX_ACCIONES=['espera','reanudacion','requisitos','cotizacion','seleccion','comunicacion','compromiso'];
+const EX_MEDIOS={correo:'Correo',llamada:'Llamada',whatsapp:'WhatsApp',reunion:'Reunión',visita:'Visita',carta:'Carta u oficio'};
+const EX_CATEGORIAS={documento:'Documento',cotizacion:'Cotización',memorando:'Memorando',informe:'Informe',acta:'Acta',contrato:'Contrato',plano:'Plano',correo:'Correo',foto:'Foto',otro:'Otro'};
+const EX_ESTADO_DOC={borrador:'Borrador',final:'Final',firmado:'Firmado'};
+const EX_CUMPLE={cumple:'Cumple',observaciones:'Cumple con observaciones',no_cumple:'No cumple'};
+const EX_CIERRE={cumplido:'Cumplido',respondido:'Respondido',sin_efecto:'Sin efecto'};
+const EX_RECARGA={cotizacion:['cotizaciones'],comunicacion:['comunicaciones'],compromiso:['comunicaciones']};
+Object.assign(N2_CAMPOS,{espera:['espera'],reanudacion:['espera'],requisitos:['requisitos'],cotizacion:['nCotizaciones'],seleccion:['seleccion'],comunicacion:['nComunicaciones'],compromiso:[]});
+
+const exCotDocs=fid=>S.data[`fallas/${fid}/cotizaciones`]||{};
+const exComDocs=fid=>S.data[`fallas/${fid}/comunicaciones`]||S.exComGrupo?.[fid]||{};
+const exEvidencias=fid=>S.data[`fallas/${fid}/evidencias`]||{};
+function exProveedorNombre(c){return c?.proveedorId?(S.data.proveedores?.[c.proveedorId]?.nombre||c.proveedorId):c?.proveedorTexto||'—';}
+function exVencida(c){return !!c?.validaHasta&&c.validaHasta<today();}
+function exCotizaciones(fid){
+ const g={};for(const [id,c] of Object.entries(exCotDocs(fid)))(g[c.cot]||=[]).push({...c,id});
+ return Object.entries(g).map(([cot,vs])=>{vs.sort((a,b)=>a.version-b.version);return {cot:Number(cot),versiones:vs,vigente:vs[vs.length-1]};}).sort((a,b)=>a.cot-b.cot);
+}
+function exCumple(f,c){const R=f.requisitos||[];if(!R.length)return {texto:EX_CUMPLE[c.estadoCumple]||'—',ok:c.estadoCumple!=='no_cumple'};const faltan=R.map((_,i)=>'R'+(i+1)).filter(k=>c.cumple?.[k]!==true);return {texto:`${R.length-faltan.length} de ${R.length}${faltan.length?' · falta '+faltan.join(', '):''}`,ok:!faltan.length};}
+function exPendientes(fid){return Object.entries(exComDocs(fid)).map(([id,c])=>({...c,id,fid})).filter(c=>!c.cierre&&(c.compromiso||c.esperaRespuesta));}
+const exCompromisoVencido=c=>!!c.compromiso&&c.compromiso.para<today();
+function exCotPorVencer(f){const v=f.seleccion?.validaHasta;return !!v&&['registrada','evaluada'].includes(n2Etapa(f))&&daysFrom(v)<=7;}
+function exCoincide(f,p){
+ if(p.espera==='si'&&!(f.espera&&!n2Final(f)))return false;
+ if(p.compromiso==='vencido'&&!exPendientes(f.id).some(exCompromisoVencido))return false;
+ if(p.respuesta==='pendiente'&&!exPendientes(f.id).some(c=>c.esperaRespuesta))return false;
+ if(p.cotizacion==='por_vencer'&&!exCotPorVencer(f))return false;
+ return true;
+}
+const EX_BANDEJAS=[['en_espera','En espera',{espera:'si'}],['compromisos','Compromisos vencidos',{compromiso:'vencido'}],['respuesta','Esperando respuesta',{respuesta:'pendiente'}],['cotizacion','Cotización seleccionada por vencer',{cotizacion:'por_vencer'}]];
+async function exCargarComunicaciones(){
+ if(!DB||!FS||S.exComCargando)return;S.exComCargando=true;
+ try{const snap=await FS.collectionGroup('comunicaciones').get({source:'server'}),g={};for(const d of snap.docs){const fid=d.ref.parent.parent?.id,v=d.data();if(!fid||v._del)continue;(g[fid]||={})[d.id]=limpiarDocumento(v);}S.exComGrupo=g;}
+ catch(e){console.error('Inicio · comunicaciones',e);}
+ finally{S.exComCargando=false;S.exComT=Date.now();render();}
+}
+function exBandejasHtml(){
+ if(DB&&FS&&!S.exComCargando&&(!S.exComT||Date.now()-S.exComT>60000))setTimeout(exCargarComunicaciones,0);
+ return `<section class="n4-bandeja" data-ex-seguimiento aria-label="Seguimiento de expedientes">${EX_BANDEJAS.map(([k,l,p])=>`<a class="n4-bandeja-item" data-ex-bandeja="${k}" href="${esc(n4EnlaceFiltros(p))}"><b>${n4IncidenciasFiltradas(p).length}</b><span>${l}</span>${k==='en_espera'?'<small>El plazo de solución sigue corriendo.</small>':''}</a>`).join('')}</section>`;
+}
+
+/* ---------- Guardados ---------- */
+function exRuta(v){const r=String(v||'').trim();if(!r)return null;if(r.length<3||r.length>500||/[\r\n]/.test(r))throw new Error('La ruta del archivo debe tener entre 3 y 500 caracteres, en una sola línea.');return r;}
+async function exEvidenciaGuardar(fid,v,esperada){return n2Operacion('documento',async()=>{
+ exigirEscritura();const f=n2Contenido(esperada||S.data.fallas?.[fid]),n=(f?.nEvidencias||0)+1;if(!f||!Number.isSafeInteger(n)||n>100)throw new Error('Se alcanzó el máximo de 100 documentos y evidencias.');
+ if(!EX_CATEGORIAS[v.tipo])throw new Error('Elige la categoría del documento.');
+ const d={tipo:v.tipo,numero:v.numero?.trim()||null,fecha:v.fecha||null,enlace:v.enlace?.trim()||null,descripcion:n2Texto(v.descripcion,1,500,'Descripción'),u:S.me,t:n2Sello(),anulada:false};
+ if(d.numero)n2Texto(d.numero,1,100,'Número');if(d.fecha&&!e3FechaValida(d.fecha))throw new Error('La fecha del documento no es válida.');
+ if(d.enlace){if(d.enlace.length>500||!/^https:\/\/[^\s]+$/.test(d.enlace))throw new Error('El enlace debe ser https://, sin espacios y de hasta 500 caracteres.');try{if(new URL(d.enlace).protocol!=='https:')throw new Error();}catch(e){throw new Error('El enlace https:// no es válido.');}}
+ const ruta=exRuta(v.ruta);if(ruta)d.ruta=ruta;if(v.estadoDoc){if(!EX_ESTADO_DOC[v.estadoDoc])throw new Error('Elige el estado del documento.');d.estadoDoc=v.estadoDoc;}
+ if(v.docId){const base=exEvidencias(fid)[v.docId];if(!base||base.docId)throw new Error('El documento base no existe.');if(!Number.isInteger(v.version)||v.version<2||v.version>99)throw new Error('La versión no es válida.');d.docId=v.docId;d.version=v.version;}
+ const eid='EV-'+n,p=`fallas/${fid}/evidencias/${eid}`,base=d.docId?`fallas/${fid}/evidencias/${d.docId}`:null;
+ return n2GuardarAccion(fid,'evidencia',{nEvidencias:n},f,{refs:[p,...(base?[base]:[])],detalle:d.docId?`Versión ${d.version} de ${d.docId} agregada`:'Documento agregado: '+(EX_CATEGORIAS[d.tipo]||d.tipo),construir:(a,docs)=>{if(docs[p])throw new Error('El siguiente documento ya existe. Reabre el expediente.');if(base&&!docs[base])throw new Error('El documento base ya no existe.');return {datos:{nEvidencias:n},writes:[[p,d]],atributos:{evidenciaId:eid},value:{evidenciaId:eid}};}});
+ });}
+async function exEsperaGuardar(fid,v,esperada){return n2Operacion('poner en espera',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f)throw new Error('La incidencia no existe.');if(f.espera)throw new Error('El expediente ya está en espera.');
+ if(!e3FechaValida(v.revisar)||v.revisar<today())throw new Error('Indica una fecha de revisión desde hoy.');
+ const e={motivo:n2Texto(v.motivo,1,500,'Motivo'),revisar:v.revisar,...(v.evidenciaId?{evidenciaId:v.evidenciaId}:{}),u:S.me,t:n2Sello()};
+ return n2GuardarAccion(fid,'espera',{espera:e},f,{detalle:'Expediente puesto en espera: '+e.motivo,...(v.evidenciaId?{refs:[`fallas/${fid}/evidencias/${v.evidenciaId}`]}:{})});
+ });}
+async function exReanudarGuardar(fid,motivo,esperada){return n2Operacion('reanudar',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f?.espera)throw new Error('El expediente no está en espera.');
+ return n2GuardarAccion(fid,'reanudacion',{espera:null},f,{detalle:'Expediente reanudado',atributos:{motivo:n2Texto(motivo,1,500,'Motivo de la reanudación')}});
+ });}
+async function exRequisitosGuardar(fid,texto,esperada){return n2Operacion('requisitos',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f)throw new Error('La incidencia no existe.');
+ const nuevos=String(texto||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),lista=[...(f.requisitos||[]),...nuevos];
+ if(!nuevos.length)throw new Error('Escribe al menos un requisito nuevo, uno por línea.');if(lista.length>20)throw new Error('Se admiten hasta 20 requisitos por expediente.');for(const r of nuevos)n2Texto(r,1,200,'Requisito');
+ return n2GuardarAccion(fid,'requisitos',{requisitos:lista},f,{detalle:`Requisitos de cotización: ${nuevos.length} agregado${nuevos.length===1?'':'s'}`});
+ });}
+async function exCotizacionGuardar(fid,v,esperada){return n2Operacion('cotización',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f)throw new Error('La incidencia no existe.');if(n2Final(f))throw new Error('La etapa final no admite cotizaciones.');
+ const n=(f.nCotizaciones||0)+1,cid='CV-'+n,grupos=exCotizaciones(fid),cot=v.cot?Number(v.cot):Math.max(0,...grupos.map(g=>g.cot))+1,previa=grupos.find(g=>g.cot===cot),version=previa?previa.vigente.version+1:1;
+ if(n>200)throw new Error('Se alcanzó el máximo de 200 versiones de cotización.');if(version>20)throw new Error('Una cotización admite hasta 20 versiones.');
+ const total=Number(v.total);if(!Number.isFinite(total)||total<0)throw new Error('Indica el total con IGV, mayor o igual a cero.');
+ const plazo=v.plazoDias===''||v.plazoDias==null?null:Number(v.plazoDias);if(plazo!=null&&(!Number.isInteger(plazo)||plazo<0||plazo>3650))throw new Error('El plazo se indica en días enteros.');
+ if(!e3FechaValida(v.fecha))throw new Error('Indica la fecha de la cotización.');if(v.validaHasta&&!e3FechaValida(v.validaHasta))throw new Error('La fecha de vigencia no es válida.');
+ const proveedorId=v.proveedorId||previa?.vigente.proveedorId||null,proveedorTexto=proveedorId?null:String(v.proveedorTexto||previa?.vigente.proveedorTexto||'').trim();
+ if(!proveedorId)n2Texto(proveedorTexto,1,120,'Proveedor');
+ const R=f.requisitos||[],cumple=R.length?Object.fromEntries(R.map((_,i)=>['R'+(i+1),(v.cumple||[]).includes('R'+(i+1))])):null;
+ const estadoCumple=R.length?(Object.values(cumple).every(Boolean)?'cumple':'no_cumple'):(EX_CUMPLE[v.estadoCumple]?v.estadoCumple:'cumple');
+ const d={cot,version,proveedorId,proveedorTexto:proveedorTexto||null,fecha:v.fecha,validaHasta:v.validaHasta||null,total:Math.round(total*100)/100,plazoDias:plazo,condiciones:v.condiciones?n2Texto(v.condiciones,1,500,'Condiciones'):null,cambio:version>1?n2Texto(v.cambio,1,500,'Qué cambió'):null,cumple,estadoCumple,evidenciaId:v.evidenciaId||null,u:S.me,t:n2Sello()};
+ const p=`fallas/${fid}/cotizaciones/${cid}`,refs=[p,...(proveedorId?['proveedores/'+proveedorId]:[]),...(d.evidenciaId?[`fallas/${fid}/evidencias/${d.evidenciaId}`]:[])];
+ return n2GuardarAccion(fid,'cotizacion',{nCotizaciones:n},f,{refs,detalle:`Cotización COT-${cot} versión ${version} · ${exProveedorNombre(d)} · ${money(d.total)}`,construir:(a,docs)=>{
+  if(docs[p])throw new Error('La siguiente cotización ya existe. Reabre el expediente.');if(proveedorId&&!n2Activo(docs['proveedores/'+proveedorId]))throw new Error('Elige un proveedor activo.');
+  if(d.evidenciaId&&!docs[`fallas/${fid}/evidencias/${d.evidenciaId}`])throw new Error('El documento citado no pertenece al expediente.');
+  return {datos:{nCotizaciones:n},writes:[[p,d]],atributos:{refId:cid},value:{cotizacionId:cid}};}});
+ });}
+async function exSeleccionGuardar(fid,cid,motivo,esperada){return n2Operacion('selección de proveedor',async()=>{
+ exigirAdmin();const f=n2Contenido(esperada||S.data.fallas?.[fid]),p=`fallas/${fid}/cotizaciones/${cid}`;if(!f)throw new Error('La incidencia no existe.');
+ const c=exCotDocs(fid)[cid];if(!c)throw new Error('Elige una cotización del expediente.');const g=exCotizaciones(fid).find(x=>x.cot===c.cot);if(g?.vigente.id!==cid)throw new Error('Selecciona la versión vigente de la cotización.');if(exVencida(c))throw new Error('Esa cotización está vencida: registra una versión nueva o elige otra.');
+ const s={cotizacionId:cid,validaHasta:c.validaHasta||null,motivo:n2Texto(motivo,1,500,'Motivo de la selección'),u:S.me,t:n2Sello()};
+ return n2GuardarAccion(fid,'seleccion',{seleccion:s},f,{refs:[p],detalle:`Proveedor seleccionado: ${exProveedorNombre(c)} (COT-${c.cot} v${c.version}, ${money(c.total)})`,construir:(a,docs)=>{if(!docs[p])throw new Error('La cotización ya no existe.');if((docs[p].validaHasta||null)!==s.validaHasta)throw new Error('La cotización cambió. Reabre el expediente.');return {datos:{seleccion:s}};}});
+ });}
+async function exComunicacionGuardar(fid,v,esperada){return n2Operacion('comunicación',async()=>{
+ exigirEscritura();if(rolActual()==='tecnico')throw errorPermiso('El Técnico no registra comunicaciones.');
+ const f=n2Contenido(esperada||S.data.fallas?.[fid]);if(!f)throw new Error('La incidencia no existe.');const n=(f.nComunicaciones||0)+1,cid='COM-'+n;if(n>300)throw new Error('Se alcanzó el máximo de 300 comunicaciones.');
+ const fecha=String(v.fecha||'').slice(0,16);if(!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(fecha)||!e3FechaValida(fecha.slice(0,10)))throw new Error('Indica la fecha de la comunicación.');if(!EX_MEDIOS[v.medio])throw new Error('Elige el medio.');
+ const quien=String(v.compromisoQuien||'').trim(),que=String(v.compromisoQue||'').trim(),para=v.compromisoPara||'';let compromiso=null;
+ if(quien||que||para){if(!quien||!que||!e3FechaValida(para))throw new Error('Para dejar un compromiso indica quién, qué hará y para cuándo.');compromiso={quien:n2Texto(quien,1,120,'Quién'),que:n2Texto(que,1,300,'Qué hará'),para};}
+ const d={fecha,medio:v.medio,de:n2Texto(v.de,1,120,'De'),para:n2Texto(v.para,1,120,'Para'),texto:n2Texto(v.texto,1,500,'Qué se dijo'),ruta:exRuta(v.ruta),compromiso,esperaRespuesta:v.esperaRespuesta==='si',corrigeA:v.corrigeA||null,cierre:null,u:S.me,t:n2Sello()};
+ const p=`fallas/${fid}/comunicaciones/${cid}`,refs=[p,...(d.corrigeA?[`fallas/${fid}/comunicaciones/${d.corrigeA}`]:[])];
+ return n2GuardarAccion(fid,'comunicacion',{nComunicaciones:n},f,{refs,detalle:`Comunicación ${cid} · ${EX_MEDIOS[d.medio]} · ${d.de} → ${d.para}`,construir:(a,docs)=>{if(docs[p])throw new Error('La siguiente comunicación ya existe. Reabre el expediente.');if(d.corrigeA&&!docs[`fallas/${fid}/comunicaciones/${d.corrigeA}`])throw new Error('La comunicación que corriges no existe.');return {datos:{nComunicaciones:n},writes:[[p,d]],atributos:{refId:cid},value:{comunicacionId:cid}};}});
+ });}
+async function exCompromisoGuardar(fid,cid,v,esperada,comEsperada){return n2Operacion('cerrar compromiso',async()=>{
+ exigirEscritura();if(rolActual()==='tecnico')throw errorPermiso('El Técnico no cierra compromisos.');if(!EX_CIERRE[v.tipo])throw new Error('Elige cómo se cerró.');
+ const p=`fallas/${fid}/comunicaciones/${cid}`,cierre={tipo:v.tipo,...(String(v.nota||'').trim()?{nota:n2Texto(v.nota,1,500,'Nota')}:{}),u:S.me,t:n2Sello()};
+ return n2GuardarAccion(fid,'compromiso',{},esperada,{refs:[p],detalle:`${cid}: ${EX_CIERRE[v.tipo].toLowerCase()}${cierre.nota?' · '+cierre.nota:''}`,construir:(a,docs)=>{const c=docs[p];if(!c||c.cierre)throw new Error('El compromiso ya está cerrado o no existe.');if(!c.compromiso&&!c.esperaRespuesta)throw new Error('Esa comunicación no deja compromiso ni respuesta pendiente.');if(comEsperada&&jsonEstable(n2Contenido(c))!==jsonEstable(n2Contenido(comEsperada)))throw new Error('La comunicación cambió. Reabre el expediente.');return {datos:{},writes:[[p,{...c,cierre}]],atributos:{refId:cid},cambios:{}};}});
+ });}
+function exValidarAccion(a,b,accion,docs){
+ if(['comunicacion','compromiso'].includes(accion)){exigirEscritura();if(rolActual()==='tecnico')throw errorPermiso('El Técnico no registra comunicaciones.');}else{exigirAdmin();if(n2Final(a))throw new Error('La etapa final no admite esta modificación.');}
+ if(accion==='espera'&&(!['registrada','evaluada','en_atencion'].includes(n2Etapa(a))||a.espera))throw new Error('Solo se pone en espera un expediente abierto que no esté ya en espera.');
+ if(accion==='reanudacion'&&(!a.espera||b.espera))throw new Error('El expediente no está en espera.');
+ n2Tamano(b);
+}
+
+/* ---------- Pantallas del expediente ---------- */
+function exEsperaHtml(f){const e=f.espera;if(!e)return '';const ev=e.evidenciaId?exEvidencias(f.id)[e.evidenciaId]:null;
+ return `<section class="banner ex-espera" data-ex-espera role="status"><div style="flex:1;min-width:260px"><b>En espera desde ${esc(n2Fecha(e.t))}</b><div>Motivo: ${esc(e.motivo)} · revisar el ${esc(fmtD(e.revisar))}${daysFrom(e.revisar)<0?' <b class="v3-vencido">(revisión vencida)</b>':''}</div><small>Lo puso ${esc(who(e.u))}${ev?' · sustento: '+esc(e.evidenciaId+' '+(ev.numero||ev.descripcion||'')):''}. Mientras siga en espera no se emiten OT ni OS. El plazo de solución sigue corriendo.</small></div></section>`;}
+function exCotizacionesHtml(f){
+ const G=exCotizaciones(f.id),R=f.requisitos||[],sel=f.seleccion,admin=S.admin&&!S.readonly&&!n2Final(f),selC=sel?exCotDocs(f.id)[sel.cotizacionId]:null;
+ const filas=G.map(g=>{const c=g.vigente,cu=exCumple(f,c),vencida=exVencida(c),esSel=sel?.cotizacionId===c.id||selC&&selC.cot===g.cot;
+  return `<tr data-ex-cot="${g.cot}"${esSel?' class="ex-sel"':''}><td><b>${esc(exProveedorNombre(c))}</b><br><small class="muted">COT-${g.cot} · v${c.version} de ${g.versiones.length} · ${esc(fmtD(c.fecha))}</small>${admin?`<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"><button type="button" class="btn sm" data-act="exVersion" data-id="${esc(f.id)}" data-cot="${g.cot}" title="Registra una versión nueva; la anterior queda reemplazada">Nueva versión</button>${!vencida&&!esSel?`<button type="button" class="btn sm" data-act="exSeleccionar" data-id="${esc(f.id)}" data-cv="${esc(c.id)}" title="Selecciona este proveedor con motivo; no autoriza el gasto">Seleccionar</button>`:''}</div>`:''}</td><td style="text-align:right;white-space:nowrap"><b>${money(c.total)}</b><br><small class="muted">${c.plazoDias==null?'Sin plazo':c.plazoDias+' días'}</small></td><td style="white-space:nowrap">${c.validaHasta?esc(fmtD(c.validaHasta)):'—'}</td><td><span class="chip ${cu.ok?'c-ok':'c-bad'}">${esc(cu.texto)}</span><br>${esSel?'<span class="chip c-acc">★ Seleccionada</span>':vencida?'<span class="chip">Vencida</span>':'<span class="chip c-ok">Vigente</span>'}</td></tr>`;}).join('');
+ const versiones=G.filter(g=>g.versiones.length>1).map(g=>`<details><summary>COT-${g.cot} · ${esc(exProveedorNombre(g.vigente))}: ${g.versiones.length} versiones</summary><ol class="ex-versiones">${[...g.versiones].reverse().map(c=>`<li${c===g.vigente?'':' class="muted"'}><b>v${c.version}</b> · ${esc(fmtD(c.fecha))} · ${money(c.total)} · ${c===g.vigente?'vigente':'reemplazada'}${c.cambio?' · '+esc(c.cambio):''}${c.evidenciaId?' · documento '+esc(c.evidenciaId):''}</li>`).join('')}</ol></details>`).join('');
+ return `<p class="hint">Como en openMAINT: pedido de cotizaciones a uno o más proveedores (opcional) → selección del proveedor → órdenes. Las versiones no se editan: una versión nueva reemplaza a la anterior y ambas quedan en el historial.</p>
+ <section class="card"><h3>Requisitos que debe cumplir cada cotización</h3>${R.length?`<ol class="ex-req">${R.map((r,i)=>`<li><b>R${i+1}</b> · ${esc(r)}</li>`).join('')}</ol>`:'<p class="muted">Sin lista de requisitos: cada cotización se marca como «Cumple», «Con observaciones» o «No cumple».</p>'}${admin?n2Boton('exRequisitos',f.id,R.length?'Agregar requisitos':'Definir requisitos','Solo Administración; se agregan al final y no se borran.'):''}</section>
+ <div class="row" style="flex-wrap:wrap">${admin?n2Boton('exCotizacion',f.id,'Registrar cotización','Una cotización nueva de un proveedor (versión 1).','primary'):''}${G.length?n2Boton('exComparativo',f.id,'Cuadro comparativo en Excel','Descarga el cuadro de las versiones vigentes; no guarda cambios.'):''}</div>
+ ${G.length?`<div class="tbl-wrap"><table data-ex-comparativo><thead><tr><th>Proveedor y versión vigente</th><th style="text-align:right">Total con IGV</th><th>Válida hasta</th><th>Cumple · situación</th></tr></thead><tbody>${filas}</tbody></table></div>`:'<p>Sin cotizaciones registradas.</p>'}${versiones}
+ ${sel?`<section class="card ex-seleccion" data-ex-seleccion><h3>Proveedor seleccionado</h3><p><b>${esc(exProveedorNombre(selC))}</b> · COT-${selC?.cot} v${selC?.version} · ${money(selC?.total)}${sel.validaHasta?' · válida hasta '+esc(fmtD(sel.validaHasta)):''}</p><p>Motivo: ${esc(sel.motivo)}</p><small class="muted">Seleccionó ${esc(who(sel.u))} · ${esc(n2Fecha(sel.t))}<br>Seleccionar no autoriza el gasto: la autorización es un paso aparte.</small></section>`:''}`;
+}
+function exComunicacionesHtml(f){
+ const C=Object.entries(exComDocs(f.id)).map(([id,c])=>({...c,id})).sort((a,b)=>Number(b.id.slice(4))-Number(a.id.slice(4))),puede=!S.readonly&&rolActual()!=='tecnico';
+ const estado=c=>c.cierre?`<span class="chip c-ok">${esc(EX_CIERRE[c.cierre.tipo])} · ${esc(n2Fecha(c.cierre.t))}</span>`:c.esperaRespuesta?'<span class="chip c-bad">Esperando respuesta</span>':c.compromiso?(exCompromisoVencido(c)?'<span class="chip c-bad">Vencido</span>':'<span class="chip c-warn">Pendiente</span>'):'<span class="chip">Registrada</span>';
+ return `<p class="hint">Equivale a las pestañas «Correos» y «Notas» de openMAINT, con el compromiso y su fecha como dato aparte. Las entradas no se editan: un error se corrige con otra entrada que cita la anterior. Los compromisos pendientes salen en Inicio.</p>
+ ${puede?`<div class="row">${n2Boton('exComunicacion',f.id,'Registrar comunicación','Correo, llamada, reunión, visita…; opcionalmente deja un compromiso.','primary')}</div>`:''}
+ ${C.length?`<div class="tbl-wrap"><table data-ex-comunicaciones><thead><tr><th style="width:22%">Fecha y medio</th><th>Qué se dijo</th><th style="width:34%">Compromiso y estado</th></tr></thead><tbody>${C.map(c=>`<tr data-ex-com="${esc(c.id)}"><td>${esc(fmtD(c.fecha.slice(0,10)))}${c.fecha.length>10?' '+esc(c.fecha.slice(11)):''}<br><b>${esc(EX_MEDIOS[c.medio]||c.medio)}</b><br><small class="muted">${esc(c.id)}</small></td><td><b>${esc(c.de)} → ${esc(c.para)}</b><br>${esc(c.texto)}${c.corrigeA?`<br><small class="muted">Corrige ${esc(c.corrigeA)}</small>`:''}${c.ruta?`<br>${exRutaHtml(c.ruta)}`:''}</td><td>${c.compromiso?`<b>${esc(c.compromiso.quien)}</b>: ${esc(c.compromiso.que)}<br><small class="${exCompromisoVencido(c)&&!c.cierre?'v3-vencido':'muted'}">Para el ${esc(fmtD(c.compromiso.para))}</small><br>`:c.esperaRespuesta?'Respuesta pendiente<br>':''}${estado(c)}${!c.cierre&&(c.compromiso||c.esperaRespuesta)&&puede?` <button type="button" class="btn sm" data-act="exCerrarCompromiso" data-id="${esc(f.id)}" data-com="${esc(c.id)}" title="Registra quién y cuándo lo cerró">Marcar cerrado</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p>Sin comunicaciones registradas.</p>'}`;
+}
+function exRutaHtml(r){return `<span class="ex-ruta" title="${esc(r)}">${esc(r.length>48?'…'+r.slice(-46):r)}</span> <button type="button" class="btn sm" data-act="exCopiarRuta" data-ruta="${esc(r)}" title="Copia la ruta para abrir el archivo desde tu carpeta">Copiar ruta</button>`;}
+function exDocumentos(fid){
+ const E=exEvidencias(fid),grupos={};
+ for(const [id,e] of Object.entries(E)){const base=e.docId||id;(grupos[base]||=[]).push({...e,id});}
+ return Object.entries(grupos).map(([base,vs])=>{vs.sort((a,b)=>(a.version||1)-(b.version||1)||Number(a.id.slice(3))-Number(b.id.slice(3)));const vivas=vs.filter(v=>!v.anulada);return {base,versiones:vs,vigente:vivas[vivas.length-1]||vs[vs.length-1]};}).sort((a,b)=>Number(a.base.slice(3))-Number(b.base.slice(3)));
+}
+function exDocumentosHtml(f){
+ const D=exDocumentos(f.id),puede=!S.readonly,fila=(e,base)=>`<article class="card ex-doc" data-n2-evidencia="${esc(e.id)}"><div style="${e.anulada?'text-decoration:line-through':''}"><b>${esc(e.id)} · ${esc(EX_CATEGORIAS[e.tipo]||e.tipo)}${e.numero?' · '+esc(e.numero):''}</b>${e.version>1||base?`<span class="chip nodot">v${e.version||1}</span>`:''}${e.estadoDoc?` <span class="chip nodot">${esc(EX_ESTADO_DOC[e.estadoDoc])}</span>`:''}<p>${esc(e.descripcion)}</p>${n2EnlaceHtml(e.enlace)}${e.ruta?`<p>${exRutaHtml(e.ruta)}</p>`:''}<p>Documento: ${e.fecha?fmtD(e.fecha):'Sin fecha'} · Registrada: ${n2Fecha(e.t)} · ${esc(who(e.u))}</p></div>${e.anulada?`<p>ANULADA · ${esc(e.motivoAnulacion)} · ${n2Fecha(e.tAnul)} · ${esc(who(e.uAnul))}</p>`:S.admin&&!S.readonly?`<button type="button" class="btn" data-act="fAnularEvidencia" data-id="${esc(f.id)}" data-evidencia="${esc(e.id)}" title="Conserva el original y registra motivo, autor y fecha de anulación">Anular referencia</button>`:''}</article>`;
+ return `${puede?`<div class="row">${n2Boton('fEvidencia',f.id,'Agregar documento','Registra la ruta o el enlace del archivo; no sube archivos. Máximo 100 por incidencia.','primary')}</div>`:''}<p class="hint">Como los adjuntos de openMAINT: cada documento tiene una categoría y guarda sus versiones; «Subir versión nueva» deja la anterior como reemplazada y nada se borra. La app guarda la ruta del archivo en tu carpeta y la copia con un clic; el navegador no abre esas carpetas. Las anuladas se conservan visibles.</p>
+ ${D.map(g=>`<section class="ex-docgrupo" data-ex-doc="${esc(g.base)}">${fila(g.vigente,g.versiones.length>1)}${g.versiones.length>1?`<details><summary>${g.versiones.length} versiones</summary>${g.versiones.filter(v=>v!==g.vigente).reverse().map(v=>`<div class="muted">${fila(v,true).replace('class="card ex-doc"','class="card ex-doc ex-reemplazada"')}</div>`).join('')}</details>`:''}${puede&&!g.vigente.anulada?`<button type="button" class="btn sm" data-act="exDocVersion" data-id="${esc(f.id)}" data-doc="${esc(g.base)}" title="Registra la versión siguiente del mismo documento">Subir versión nueva</button>`:''}</section>`).join('')||'<p>Sin documentos registrados.</p>'}`;
+}
+async function exComparativoExcel(fid){
+ const f=S.data.fallas?.[fid];if(!f)throw new Error('La incidencia no está disponible.');const G=exCotizaciones(fid),R=f.requisitos||[];
+ const heads=['Cotización','Proveedor','Versión vigente','Fecha','Válida hasta','Total con IGV','Plazo (días)','Cumple',...R.map((_,i)=>'R'+(i+1)),'Situación','Qué cambió','Condiciones'];
+ const rows=G.map(g=>{const c=g.vigente;return ['COT-'+g.cot,exProveedorNombre(c),'v'+c.version+' de '+g.versiones.length,c.fecha,c.validaHasta||'',c.total,c.plazoDias??'',exCumple(f,c).texto,...R.map((_,i)=>c.cumple?.['R'+(i+1)]?'Sí':'No'),f.seleccion&&exCotDocs(fid)[f.seleccion.cotizacionId]?.cot===g.cot?'Seleccionada':exVencida(c)?'Vencida':'Vigente',c.cambio||'',c.condiciones||''];});
+ const req=R.map((r,i)=>['R'+(i+1),r]);
+ const hoja={name:'Comparativo',rows:[[{v:'Cuadro comparativo · '+fid,s:'h'}],[f.texto],[],heads.map(v=>({v,s:'h'})),...rows,[],...(req.length?[[{v:'Requisitos',s:'h'}],...req]:[]),...(f.seleccion?[[],[{v:'Proveedor seleccionado',s:'h'}],[exProveedorNombre(exCotDocs(fid)[f.seleccion.cotizacionId]),f.seleccion.motivo]]:[])],cols:heads.map((_,i)=>i===1||i>=heads.length-2?32:16)};
+ return guardarArchivo('Comparativo_'+fileSafe(fid)+'.xlsx',await xlsxBlob([hoja]));
+}
+const exEvidenciaOpts=(fid,filtro=()=>true)=>[['','Sin documento'],...Object.entries(exEvidencias(fid)).filter(([,e])=>!e.anulada&&filtro(e)).map(([id,e])=>[id,`${id} · ${EX_CATEGORIAS[e.tipo]||e.tipo}${e.numero?' · '+e.numero:''} · ${String(e.descripcion||'').slice(0,40)}`])];
+function exFormularioEvidencia(id,{docId=null}={}){
+ const base=docId?exEvidencias(id)[docId]:null,g=docId?exDocumentos(id).find(x=>x.base===docId):null,version=g?Math.max(...g.versiones.map(v=>v.version||1))+1:1;
+ if(docId&&!base)return toast('El documento no está disponible.');
+ n2Formulario(id,docId?`Subir versión ${version} de ${docId}`:'Agregar documento',[
+  {k:'tipo',l:'Categoría',t:'select',opts:Object.entries(EX_CATEGORIAS),v:base?.tipo||'documento',req:true,help:docId?'Se conserva la categoría del documento.':'Como en openMAINT, cada documento tiene una categoría.'},
+  {k:'numero',l:'Número o código',v:base?.numero||'',help:'Opcional, hasta 100 caracteres.'},
+  {k:'fecha',l:'Fecha del documento',t:'date',help:'Opcional; distinta de la fecha de registro del servidor.'},
+  {k:'estadoDoc',l:'Estado del documento',t:'select',opts:Object.entries(EX_ESTADO_DOC),v:'final',help:'Borrador mientras se trabaja; Final o Firmado cuando es la versión entregada.'},
+  {k:'ruta',l:'Ruta del archivo',full:true,ph:'\\\\servidor\\ADM\\ADM-0032\\… o C:\\ADM\\…',help:'La ruta en tu carpeta de red o de tu PC. La app la guarda para copiarla; el navegador no abre esas carpetas.'},
+  {k:'enlace',l:'Enlace https:// (opcional)',full:true,help:'Solo si el archivo también está en la web. Hasta 500 caracteres, sin espacios.'},
+  {k:'descripcion',l:docId?'Qué cambió en esta versión':'Descripción del documento',t:'textarea',full:true,req:true,v:docId?'':'',help:'Entre 1 y 500 caracteres. El original no se edita; se puede anular con motivo.'}
+ ],(v,f)=>exEvidenciaGuardar(id,{...v,...(docId?{tipo:base.tipo,docId,version}:{})},f),{note:docId?`La versión anterior queda como reemplazada. Documento base: ${esc(docId)} · ${esc(base.descripcion||'')}`:''});
+ if(docId){const sel=$('#ff-tipo');if(sel)sel.disabled=true;}
+}
+
+Object.assign(ACT,{
+ exEspera(id){exigirAdmin();n2Formulario(id,'Poner en espera',[
+  {k:'motivo',l:'Motivo',t:'textarea',full:true,req:true,help:'Entre 1 y 500 caracteres. Por ejemplo: falta presupuesto aprobado.'},
+  {k:'revisar',l:'Revisar el',t:'date',req:true,v:fallaPlazo('baja'),help:'Fecha en que Administración vuelve a revisar el expediente.'},
+  {k:'evidenciaId',l:'Documento que lo sustenta (opcional)',t:'select',opts:exEvidenciaOpts(id),full:true,help:'Por ejemplo, el memorando que dispone la espera. Regístralo antes en Documentos.'}
+ ],(v,f)=>exEsperaGuardar(id,v,f),{note:'Solo Administración. Mientras siga en espera no se emiten OT ni OS. El plazo de solución sigue corriendo.'});const r=$('#ff-revisar');if(r)r.min=today();},
+ exReanudar(id){exigirAdmin();n2Formulario(id,'Reanudar el expediente',[{k:'motivo',l:'Motivo de la reanudación',t:'textarea',full:true,req:true,help:'Entre 1 y 500 caracteres. Queda en el historial.'}],(v,f)=>exReanudarGuardar(id,v.motivo,f),{note:'El plazo de solución no cambia; si hace falta, usa «Cambiar plazo».'});},
+ exRequisitos(id){exigirAdmin();const R=S.data.fallas?.[id]?.requisitos||[];n2Formulario(id,R.length?'Agregar requisitos':'Definir requisitos',[{k:'texto',l:'Requisitos nuevos, uno por línea',t:'textarea',full:true,req:true,help:'Hasta 20 en total, de 1 a 200 caracteres cada uno. Los existentes no se borran ni se cambian.'}],(v,f)=>exRequisitosGuardar(id,v.texto,f),{note:R.length?'Actuales: '+R.map((r,i)=>`R${i+1} ${esc(r)}`).join(' · '):'Ejemplos: garantía de 12 meses o más · incluye instalación · SCTR del personal.'});},
+ exCotizacion(id,el){exigirAdmin();const cot=el?.dataset?.cot?Number(el.dataset.cot):null,f=S.data.fallas?.[id],g=cot?exCotizaciones(id).find(x=>x.cot===cot):null,R=f?.requisitos||[],c=g?.vigente;
+  if(cot&&!g)return toast('La cotización no está disponible.');
+  n2Formulario(id,g?`Nueva versión de COT-${cot} · ${exProveedorNombre(c)}`:'Registrar cotización',[
+   ...(g?[]:[{k:'proveedorId',l:'Proveedor',t:'select',opts:[['','Otro (escribir abajo)'],...proveedores().filter(n2Activo).map(p=>[p.id,p.nombre])],full:true,help:'Elige un proveedor activo de la lista.'},{k:'proveedorTexto',l:'Proveedor no registrado',full:true,help:'Solo si no está en la lista. Hasta 120 caracteres.'}]),
+   {k:'fecha',l:'Fecha de la cotización',t:'date',v:today(),req:true,help:'La fecha que figura en la cotización.'},
+   {k:'validaHasta',l:'Válida hasta',t:'date',v:c?.validaHasta||'',help:'Vigencia que indica el proveedor.'},
+   {k:'total',l:'Total con IGV (S/)',t:'number',v:c?.total??'',req:true,help:'Monto total en soles, con IGV incluido.'},
+   {k:'plazoDias',l:'Plazo de ejecución (días)',t:'number',v:c?.plazoDias??'',help:'Opcional, en días enteros.'},
+   ...(g?[{k:'cambio',l:'Qué cambió respecto de la versión anterior',t:'textarea',full:true,req:true,help:'Por ejemplo: corrige el IGV, agrega instalación.'}]:[]),
+   {k:'condiciones',l:'Condiciones (forma de pago, garantía…)',t:'textarea',full:true,v:c?.condiciones||'',help:'Opcional, hasta 500 caracteres.'},
+   ...(R.length?[{k:'cumple',l:'Requisitos que cumple',t:'checks',full:true,opts:R.map((r,i)=>['R'+(i+1),'R'+(i+1)+' · '+r]),v:c?Object.entries(c.cumple||{}).filter(([,x])=>x).map(([k])=>k):[],help:'Marca solo los que la cotización cumple.'}]:[{k:'estadoCumple',l:'Cumplimiento',t:'select',opts:Object.entries(EX_CUMPLE),v:c?.estadoCumple||'cumple',help:'Sin lista de requisitos, indica si cumple lo pedido.'}]),
+   {k:'evidenciaId',l:'Documento de la cotización (opcional)',t:'select',opts:exEvidenciaOpts(id,e=>['cotizacion','documento','correo'].includes(e.tipo)),full:true,help:'Primero registra el archivo en Documentos para citarlo aquí.'}
+  ],(v,fe)=>exCotizacionGuardar(id,{...v,...(cot?{cot}:{})},fe),{wide:true,note:'Solo Administración. Una cotización registrada no se edita: los cambios se registran como versión nueva.'});},
+ exVersion(id,el){return ACT.exCotizacion(id,el);},
+ exSeleccionar(id,el){exigirAdmin();const vig=exCotizaciones(id).map(g=>g.vigente).filter(c=>!exVencida(c));if(!vig.length)return toast('No hay cotizaciones vigentes para seleccionar.');
+  n2Formulario(id,'Seleccionar proveedor',[{k:'cv',l:'Cotización',t:'select',opts:vig.map(c=>[c.id,`COT-${c.cot} v${c.version} · ${exProveedorNombre(c)} · ${money(c.total)}`]),v:el?.dataset?.cv||vig[0].id,full:true,req:true,help:'Solo versiones vigentes y no vencidas.'},{k:'motivo',l:'Motivo de la selección',t:'textarea',full:true,req:true,help:'Por ejemplo: cumple todos los requisitos y es la de menor monto entre las que cumplen.'}],(v,f)=>exSeleccionGuardar(id,v.cv,v.motivo,f),{note:'Solo Administración. Seleccionar no autoriza el gasto: la autorización sigue siendo un paso aparte.'});},
+ async exComparativo(id){try{await exComparativoExcel(id);}catch(e){console.error('Cuadro comparativo',e);toast('Motivo: '+e.message);}},
+ exComunicacion(id){exigirEscritura();if(rolActual()==='tecnico')throw errorPermiso('El Técnico no registra comunicaciones.');const C=Object.keys(exComDocs(id));
+  n2Formulario(id,'Registrar comunicación',[
+   {k:'fecha',l:'Fecha y hora',t:'datetime-local',v:new Date(Date.now()-5*3600000).toISOString().slice(0,16),req:true,help:'Cuándo ocurrió la comunicación.'},
+   {k:'medio',l:'Medio',t:'select',opts:Object.entries(EX_MEDIOS),v:'correo',req:true,help:'Cómo se comunicaron.'},
+   {k:'de',l:'De',v:'Administración',req:true,help:'Quién envió o habló. Hasta 120 caracteres.'},{k:'para',l:'Para',req:true,ph:'Persona, área o proveedor',help:'A quién. Hasta 120 caracteres.'},
+   {k:'texto',l:'Qué se dijo',t:'textarea',full:true,req:true,help:'Hasta 500 caracteres.'},
+   {k:'compromisoQuien',l:'Compromiso: quién',help:'Opcional. Si lo llenas, indica también qué hará y para cuándo.'},{k:'compromisoQue',l:'Compromiso: qué hará',help:'Hasta 300 caracteres.'},{k:'compromisoPara',l:'Compromiso: para cuándo',t:'date',help:'Si vence sin cerrarse, sale en Inicio como vencido.'},
+   {k:'esperaRespuesta',l:'¿Esperas una respuesta?',t:'select',opts:[['no','No'],['si','Sí: sale en Inicio hasta que la registre']],v:'no',help:'Se cierra con «Marcar cerrado» cuando llegue la respuesta.'},
+   {k:'ruta',l:'Ruta del correo o documento (opcional)',full:true,ph:'\\\\servidor\\ADM\\… o C:\\ADM\\…',help:'La app guarda la ruta para copiarla; el navegador no abre carpetas de tu PC.'},
+   ...(C.length?[{k:'corrigeA',l:'Corrige a (opcional)',t:'select',opts:[['','No corrige otra entrada'],...C.map(c=>[c,c])],help:'Las entradas no se editan: una corrección cita a la anterior.'}]:[])
+  ],(v,f)=>exComunicacionGuardar(id,v,f),{wide:true,note:'Las entradas no se editan ni se borran.'});},
+ exCerrarCompromiso(id,el){exigirEscritura();const cid=el?.dataset?.com,c=structuredClone(exComDocs(id)[cid]);if(!c||c.cierre)return toast('El compromiso no está disponible.');
+  n2Formulario(id,'Cerrar '+cid,[{k:'tipo',l:'Cómo se cerró',t:'select',opts:Object.entries(EX_CIERRE),v:c.esperaRespuesta&&!c.compromiso?'respondido':'cumplido',req:true,help:'Queda registrado quién lo cerró y cuándo.'},{k:'nota',l:'Nota (opcional)',t:'textarea',full:true,help:'Hasta 500 caracteres. Por ejemplo, el número del correo de respuesta.'}],(v,f)=>exCompromisoGuardar(id,cid,v,f,c),{note:esc(c.compromiso?`${c.compromiso.quien}: ${c.compromiso.que} (para el ${fmtD(c.compromiso.para)})`:'Respuesta pendiente de '+c.para)});},
+ async exCopiarRuta(id,el){const r=el?.dataset?.ruta||'';try{await navigator.clipboard.writeText(r);toast('Ruta copiada: pégala en el Explorador de archivos.');}catch(_){prompt('Copia la ruta:',r);}},
+ exDocVersion(id,el){exigirEscritura();exFormularioEvidencia(id,{docId:el?.dataset?.doc});},
+ fEvidencia(id){exigirEscritura();exFormularioEvidencia(id);}
+});
+for(const k of ['exEspera','exReanudar','exRequisitos','exCotizacion','exVersion','exSeleccionar'])ADMIN_ACT.add(k);
+RO_OK.push('exComparativo','exCopiarRuta');E61_TECNICO.add('exDocVersion');
+
+function exEtiquetaTab(f,t){const n={Cotizaciones:exCotizaciones(f.id).length,Comunicaciones:Object.keys(exComDocs(f.id)).length,Evidencia:exDocumentos(f.id).length}[t];return (t==='Evidencia'?'Documentos':t)+(n?` (${n})`:'');}
+
 // Las invocaciones directas se validan igual que los clics; los formularios revalidan al confirmar.
 for(const [nombre,fn] of Object.entries(ACT)){ACT[nombre]=function(...args){if(rolActual()==='tecnico'&&!E61_TECNICO.has(nombre)&&!RO_OK.includes(nombre))throw errorPermiso('El Técnico no puede realizar esta acción.');if(ADMIN_ACT.has(nombre)&&(!S.admin||S.readonly)){toast('Solo un administrador puede realizar esta acción.');return;}const anterior=accionActual;accionActual=nombre;try{return fn.apply(this,args);}finally{accionActual=anterior;}};}
 /* E0: presentación. Los formularios llaman los guardados y permisos originales. */
@@ -5988,7 +6215,7 @@ function v3SiguientePaso(f){const s=!S.readonly&&f.clase==='incidencia'?n2Siguie
 function v3EtapaPaso(f){try{if(f.clase!=='incidencia')return FALLA_EST[fallaEstado(f)]||'Revisar';if(n3Regularizar(f))return 'Regularizar autorización';const e=n2Etapa(f);if(e==='registrada')return 'Evaluar';if(e==='evaluada'){if(f.evaluacion?.procede===true&&n2PendienteAutorizacion(f))return 'Autorizar';if(n4ListaParaEmitir(f))return 'Emitir OT';return 'Preparar intervención';}if(e==='en_atencion')return n3PorVerificar(f)?'Verificar trabajo':'Seguir las OT';if(e==='verificada')return 'Registrar conformidad';return N2_ETAPAS[e]||'Revisar';}catch(_){return 'Revisar';}}
 function v3PrioridadChip(f){const k=fallaPrioridad(f);return `<span class="v3-pri v3-pri-${k}">${esc(FALLA_PRI[k])}</span>`;}
 function v3Plazo(f){if(!f.plazo)return '<span class="muted">Sin plazo</span>';return `<span class="${fallaAtrasada(f)?'v3-vencido':''}">${esc(fmtD(f.plazo))}</span>`;}
-function vInicio(){return n5BandejasHtml()+vInicioContenido();}
+function vInicio(){return n5BandejasHtml()+exBandejasHtml()+vInicioContenido();}
 function vInicioContenido(){const D=pendientesInicio(),criticas=D.F.filter(n2CriticaAbierta),PRI={critica:0,alta:1,media:2,baja:3},cola=[...D.F].sort((a,b)=>(PRI[fallaPrioridad(a)]-PRI[fallaPrioridad(b)])||Number(fallaAtrasada(b))-Number(fallaAtrasada(a))||String(a.plazo||'9999').localeCompare(String(b.plazo||'9999'))),
  tabla=(k,titulo,v,heads,rows,vacio='Nada pendiente')=>`<section class="v2-panel v3-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'incidencias'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,k==='fallas'?rows.length:6).join('')}</tbody></table>`:`<p class="empty">${vacio}</p>`}</div>${k!=='fallas'&&rows.length>6?`<a class="v3-panel-mas" href="#${RUTAS[v]}">Ver las ${rows.length} ›</a>`:''}</section>`,
  fila=(act,id,cols)=>`<tr tabindex="0" data-inicio-act="${act}" data-id="${esc(id)}">${cols.map(c=>`<td title="${esc(c.replace(/<[^>]*>/g,''))}">${c}</td>`).join('')}</tr>`,
@@ -6029,7 +6256,7 @@ function conteoAside(t,p){
 }
 function vConfiguracion(){return vAreas();}
 function vUsuariosPantalla(){if(!S.admin)return '<p>Solo el administrador puede administrar usuarios.</p>';return `<h2>Usuarios</h2><button class="btn primary" data-act="uUsuarios">Administrar usuarios</button><div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>${Object.entries(S.usuarios||{}).map(([id,u])=>`<tr data-id="${esc(id)}"><td>${esc(u.nombre)}</td><td>${esc(u.email||'')}</td><td>${esc(u.rol)}</td><td>${u.activo?'Activo':'Pendiente'}</td><td><button class="btn" data-act="uUsuarios">Administrar usuarios</button></td></tr>`).join('')}</tbody></table></div></div>`;}
-function vRespaldo(){return `<h2>Respaldo</h2><p>Conserva una copia completa antes de cambios importantes.</p><p class="hint">Excel completo: 37 hojas (las 33 anteriores más Llaves, Cerraduras, MovimientosLlaves y RotulosLlaves). Solo el Administrador recibe las columnas de correo de Usuarios y Personas. Es presentación: todas las cuentas activas todavía pueden leer esos correos en Firestore. La protección del servidor sigue pendiente (D-E6-2).</p><section class="card"><button class="btn primary" data-act="respaldo">Respaldo completo</button><button class="btn" data-act="exportarTodoExcel">Exportar todo a Excel</button>${S.admin&&!S.readonly?'<button class="btn" data-act="uImportar">Importar respaldo…</button>':''}${S.admin&&!S.readonly&&AMBIENTE==='pruebas'?'<button class="btn" data-act="uCargarPruebas">Cargar respaldo de producción en pruebas</button>':''}</section>`;}
+function vRespaldo(){return `<h2>Respaldo</h2><p>Conserva una copia completa antes de cambios importantes.</p><p class="hint">Excel completo: 39 hojas (las 33 anteriores más Llaves, Cerraduras, MovimientosLlaves, RotulosLlaves, Cotizaciones y Comunicaciones). Solo el Administrador recibe las columnas de correo de Usuarios y Personas. Es presentación: todas las cuentas activas todavía pueden leer esos correos en Firestore. La protección del servidor sigue pendiente (D-E6-2).</p><section class="card"><button class="btn primary" data-act="respaldo">Respaldo completo</button><button class="btn" data-act="exportarTodoExcel">Exportar todo a Excel</button>${S.admin&&!S.readonly?'<button class="btn" data-act="uImportar">Importar respaldo…</button>':''}${S.admin&&!S.readonly&&AMBIENTE==='pruebas'?'<button class="btn" data-act="uCargarPruebas">Cargar respaldo de producción en pruebas</button>':''}</section>`;}
 const UI_FILAS=new Map();
 const VISTAS_LISTA=new Set(['espacios','bienes','ciclo','fallas','mantenimientos','planes','contratos','ordenesCompra','proveedores','gastos','presupuesto','reposicion','areas','personas','tipos','usuarios']);
 function menuLateral(){const nav=$('#sidebar'),vista=padreNavegacionFichaUI(UI_NAV.record?.view||S.view),grupo=grupoDe(vista);if(S.menuVista!==vista){S.menuGrupos={[grupo]:true};S.menuVista=vista;}
@@ -8204,6 +8431,17 @@ const n5TablasBase=tablasNormalizadas;
 tablasNormalizadas=function(datos=S.data,usuarios=S.usuarios){const r=n5TablasBase(datos,usuarios),D=datos||{},txt=v=>v==null?'':typeof v==='object'?JSON.stringify(v):typeof v==='boolean'?(v?'Sí':'No'):String(v),C={Bienes:['bienes',['critico','criticoSello']],PlanesPreventivos:['planesPreventivos',['exigeCierre','verificacionIndividual','cierreSello']],Contratos:['contratos',['exigeCierre','verificacionIndividual','cierreSello']],Visitas:['visitas',['verificacion','verificacionesIndividuales','conformidad','historialVerificacion']],Fallas:['fallas',['origen']]};
  for(const [n,heads]of Object.entries(N5_EXCEL)){const sh=r.sheets.find(s=>s.name===n);if(!sh)continue;sh.rows[0].push(...heads.map(v=>({v,s:'h'})));for(let i=1;i<sh.rows.length;i++){const id=sh.rows[i][0]?.v??sh.rows[i][0],valores=n==='OrdenesCompra'?['visitaIds','pendientesOT','t'].map(k=>D.ordenesCompra?.[id]?.conformidad?.[k]):C[n][1].map(k=>D[C[n][0]]?.[id]?.[k]);sh.rows[i].push(...valores.map(txt));}sh.cols?.push(...heads.map(()=>28));sh.filter=`A1:${XL.col(sh.rows[0].length-1)}${sh.rows.length}`;}
  const L=r.sheets.find(s=>s.name==='Léeme');if(L){const extra=Object.entries(N5_EXCEL).flatMap(([hoja,heads])=>heads.map(h=>['Campo',hoja,h,'Texto','N5: control preventivo; vacío en documentos anteriores.','']));L.rows.push(...extra);L.rows=L.rows.map(row=>row[0]==='Conteo'&&row[1]==='Léeme'?[...row.slice(0,5),row[5]+extra.length]:row);L.filter=`A1:F${L.rows.length}`;}return r;};
+// Paso 5: columnas al final de Fallas y Evidencias, y dos hojas nuevas al final del libro.
+const EX_EXCEL={Fallas:['EnEspera','Requisitos','ProveedorSeleccionado','NCotizaciones','NComunicaciones'],Evidencias:['Ruta','Version','DocumentoBase','EstadoDocumento']};
+const exTablasBase=tablasNormalizadas;
+tablasNormalizadas=function(datos=S.data,usuarios=S.usuarios){const r=exTablasBase(datos,usuarios),D=datos||{},txt=v=>v==null?'':typeof v==='object'?jsonEstable(v):String(v),nombre=u=>u?(usuarios?.[u]?.nombre||u):'';
+ const valores={Fallas:row=>{const f=D.fallas?.[row[0]?.v??row[0]]||{};return [f.espera,(f.requisitos||[]).map((x,i)=>'R'+(i+1)+' '+x).join(' | '),f.seleccion,f.nCotizaciones??'',f.nComunicaciones??''];},Evidencias:row=>{const e=D[`fallas/${row[0]?.v??row[0]}/evidencias`]?.[row[1]?.v??row[1]]||{};return [e.ruta,e.version??(Object.keys(e).length?1:''),e.docId,e.estadoDoc];}};
+ for(const [n,heads]of Object.entries(EX_EXCEL)){const sh=r.sheets.find(x=>x.name===n);if(!sh)continue;sh.rows[0].push(...heads.map(v=>({v,s:'h'})));for(let i=1;i<sh.rows.length;i++)sh.rows[i].push(...valores[n](sh.rows[i]).map(txt));sh.cols?.push(...heads.map(()=>24));sh.filter=`A1:${XL.col(sh.rows[0].length-1)}${sh.rows.length}`;}
+ const sub=g=>Object.entries(D).filter(([k])=>new RegExp('^fallas/[^/]+/'+g+'$').test(k)).flatMap(([k,M])=>Object.entries(M||{}).sort(([a],[b])=>Number(a.split('-').pop())-Number(b.split('-').pop())).map(([id,v])=>[k.split('/')[1],id,v]));
+ const tabla=(name,heads,rows)=>({name,rows:[heads.map(v=>({v,s:'h'})),...rows.map(x=>x.map(txt))],cols:heads.map(()=>22),freeze:1,filter:`A1:${XL.col(heads.length-1)}${rows.length+1}`});
+ r.sheets.push(tabla('Cotizaciones',['FallaID','CotizacionID','Cotizacion','Version','ProveedorID','Proveedor','Fecha','ValidaHasta','TotalConIGV','PlazoDias','Condiciones','QueCambio','Cumple','EstadoCumple','DocumentoID','Usuario','FechaRegistro'],sub('cotizaciones').map(([fid,id,c])=>[fid,id,'COT-'+c.cot,c.version,c.proveedorId,c.proveedorId?D.proveedores?.[c.proveedorId]?.nombre:c.proveedorTexto,c.fecha,c.validaHasta,c.total,c.plazoDias,c.condiciones,c.cambio,c.cumple,c.estadoCumple,c.evidenciaId,nombre(c.u),fechaNormalizada(c.t)])),
+  tabla('Comunicaciones',['FallaID','ComunicacionID','Fecha','Medio','De','Para','QueSeDijo','Ruta','CompromisoQuien','CompromisoQue','CompromisoPara','EsperaRespuesta','CorrigeA','Cierre','CierreNota','CierreUsuario','CierreFecha','Usuario','FechaRegistro'],sub('comunicaciones').map(([fid,id,c])=>[fid,id,c.fecha,EX_MEDIOS[c.medio]||c.medio,c.de,c.para,c.texto,c.ruta,c.compromiso?.quien,c.compromiso?.que,c.compromiso?.para,c.esperaRespuesta?'Sí':'No',c.corrigeA,c.cierre?.tipo,c.cierre?.nota,nombre(c.cierre?.u),fechaNormalizada(c.cierre?.t),nombre(c.u),fechaNormalizada(c.t)])));
+ const L=r.sheets.find(x=>x.name==='Léeme');if(L){const extra=Object.entries(EX_EXCEL).flatMap(([hoja,heads])=>heads.map(h=>['Campo',hoja,h,'Texto','Paso 5 (expediente completo); vacío en documentos anteriores.','']));L.rows.push(...extra);L.rows=L.rows.map(row=>row[0]==='Conteo'&&row[1]==='Léeme'?[...row.slice(0,5),row[5]+extra.length]:row);L.filter=`A1:F${L.rows.length}`;}return r;};
 
 const l1FichaBienBase=presentarFicha;
 presentarFicha=function(id,b){l1FichaBienBase(id,b);const panel=$('#ficha-Relaciones');if(panel){panel.querySelector('[data-l1-relacion]')?.remove();panel.insertAdjacentHTML('beforeend',l1RelacionHtml(llaves().filter(k=>k.bienId===id)));}};
