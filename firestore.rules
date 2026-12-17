@@ -2,17 +2,21 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function signed() { return request.auth != null; }
+    function puUsuario(uid) { return /databases/$(db)/documents/usuarios/$(uid); }
     function perfil() { return get(/databases/$(db)/documents/usuarios/$(request.auth.uid)).data; }
-    function activo() { return signed() && exists(/databases/$(db)/documents/usuarios/$(request.auth.uid)) && perfil().activo == true; }
-    // E6.1: usuario activo antiguo equivale a Encargado; no se migran documentos.
-    function rol() { return perfil().rol; }
-    function esAdmin() { return activo() && rol() == 'admin'; }
-    function esEncargado() { return activo() && rol() in ['encargado', 'usuario']; }
-    function esTecnico() { return activo() && rol() == 'tecnico'; }
-    function puedeEscribir() { return activo() && rol() in ['admin', 'encargado', 'usuario']; }
-    function escritorToma() { return activo() && rol() in ['admin', 'encargado', 'usuario']; }
+    function activo() { return signed() && perfil().activo == true; }
+    function esAdmin() { return activo() && perfil().grupoId == 'administrador'; }
     function admin() { return esAdmin(); }
-    function registraIncidencia() { return activo() && rol() in ['admin', 'encargado', 'usuario', 'tecnico']; }
+    // Los permisos de las operaciones usan el perfil, sin leer el grupo.
+    function tieneNivel(p, m, n) { return p.activo && p.permisos[m] >= n; }
+    function nivel(m, n) { return signed() && tieneNivel(perfil(), m, n); }
+    function escritorToma() { return nivel('inventario', 3); }
+    function leeContratos() {
+      return activo() && (perfil().permisos.mantenimiento > 0 || perfil().permisos.compras > 0);
+    }
+    function leeDocumentosProveedor() {
+      return leeContratos() || nivel('control', 1);
+    }
     function anual(t) { return t.get('anualCR', 0) == 1; }
     function viva(t) { return t.get('_del', false) == false && t.estado == 'abierta'; }
     function toma(tid) { return get(/databases/$(db)/documents/tomas/$(tid)).data; }
@@ -111,7 +115,7 @@ service cloud.firestore {
     function cierreValido(bid, inv) {
       let t = toma(inv.tomaId);
       let cr = crBien(t, bid);
-      return admin() && anual(t) && viva(t) && cr != 'SIN_CR'
+      return admin() && anual(t) && !i27(t) && viva(t) && cr != 'SIN_CR'
         && inv.get('cr', '') == cr && estado(t, cr) == 'cerrando'
         && inv.get('cierreCR', '') == t.crEstados[cr].op;
     }
@@ -134,13 +138,15 @@ service cloud.firestore {
       return inv is map && 'tomaId' in inv
         && exists(/databases/$(db)/documents/tomas/$(inv.tomaId)) && anual(toma(inv.tomaId));
     }
+    function fichaBloqueadaEnToma(t, inv) {
+      let cr = anual(t) ? t.get('crEstados', {}).get(inv.cr, {}) : {};
+      return cr.get('estado', 'abierta') in ['cerrando', 'revirtiendo'] && cr.get('op', '') == inv.cierreCR;
+    }
     function fichaBloqueada(a) {
       let inv = a.get('inv', {});
       return inv is map && 'tomaId' in inv && 'cierreCR' in inv && 'cr' in inv
         && exists(/databases/$(db)/documents/tomas/$(inv.tomaId))
-        && anual(toma(inv.tomaId))
-        && estado(toma(inv.tomaId), inv.cr) in ['cerrando', 'revirtiendo']
-        && toma(inv.tomaId).crEstados[inv.cr].get('op', '') == inv.cierreCR;
+        && fichaBloqueadaEnToma(toma(inv.tomaId), inv);
     }
     // B-1: el nombre de uso lo cambia solo el Administrador; el nombre contable
     // se guarda una sola vez (el nombre anterior) y luego no cambia.
@@ -150,13 +156,15 @@ service cloud.firestore {
           || (a.get('nombreContable', null) == null && admin()
             && b.get('nombreContable', null) == a.get('nombre', '')));
     }
-    function fichaEditable(bid, a, b) {
-      return identidadConservada(a, b) && regularizacionPermitida(a, b) && nombreProtegido(a, b)
-        && (!fichaBloqueada(a) || reversionValida(bid, a, b)) && (
-        !b.diff(a).affectedKeys().hasAny(['inv'])
-        || (admin() && ((!resultadoAnual(a) && invPermitida(bid, b.get('inv', null)))
-          || (b.get('inv', null) is map && 'tomaId' in b.inv && cierreValido(bid, b.inv))
-          || (a.get('inv', null) is map && 'cierreCR' in a.inv && reversionValida(bid, a, b)))));
+    function fichaEditable(bid, a, b, cambios) {
+      return identidadConservada(a, b) && regularizacionPermitida(a, b, cambios) && nombreProtegido(a, b)
+        // Una ficha bloqueada solo puede revertir a la copia congelada.
+        // Esa validación ya exige administración y el vínculo al acta de cierre.
+        && (fichaBloqueada(a) ? reversionValida(bid, a, b) :
+          !cambios.hasAny(['inv'])
+          || (admin() && ((!resultadoAnual(a) && invPermitida(bid, b.get('inv', null)))
+            || (b.get('inv', null) is map && 'tomaId' in b.inv && cierreValido(bid, b.inv))
+            || (a.get('inv', null) is map && 'cierreCR' in a.inv && reversionValida(bid, a, b)))));
     }
     function identidadConservada(a, b) {
       return (a.get('codigo', '') == '' || b.get('codigo', '') == a.codigo)
@@ -185,8 +193,7 @@ service cloud.firestore {
         && h.tipo in ['Registro duplicado marcado', 'Registro duplicado desmarcado']
         && h.nuevo.registroDuplicado == m;
     }
-    function regularizacionPermitida(a, b) {
-      let cambios = b.diff(a).affectedKeys();
+    function regularizacionPermitida(a, b, cambios) {
       return (!cambios.hasAny(['codCont', 'regularizacionCodigo']) || correccionCodigoValida(a, b))
         && (!cambios.hasAny(['registroDuplicado']) || marcaDuplicadoValida(a, b));
     }
@@ -289,7 +296,7 @@ function clasifValida(c) {
 }
 function n5Origen(d) {
  let o=d.get('origen',{});
- return !('origen' in d) || (o is map && o.keys().hasOnly(['tipo','id','visitaId']) && o.tipo=='ot' && o.id is string
+ return o==null || !('origen' in d) || (o is map && o.keys().hasOnly(['tipo','id','visitaId']) && o.tipo=='ot' && o.id is string
   && o.visitaId is string && get(OT(o.id)).data.tipo=='Preventivo' && get(OT(o.id)).data.visitaId==o.visitaId
   && d.clasif.origen=='inspeccion');
 }
@@ -310,7 +317,7 @@ function formaFallaNueva(fid,d) {
     && objetivoValido(d) && ubicacionValida(d)
     && (d.get('areaSolicitanteId',null)==null || areaSolicitanteActiva(d.areaSolicitanteId))
     && clasifValida(d.get('clasif',null))
-    && n5Origen(d)
+    && (!('origen' in d) || perfil().permisos.mantenimiento>0) && n5Origen(d)
     && coherente(d)
     && !exists(EVT(fid, 1)) && getAfter(EVT(fid, 1)).data.accion == 'registro';
 }
@@ -346,7 +353,8 @@ function igual(a,b,e,c,cambios) {
 }
 function camposFieles(a,b,e,cambios) {
  let acc=e.accion;
- return acc=='emision_ot_urgente' ? (igual(a,b,e,'mantenimientoIds',cambios) && igual(a,b,e,'mantenimientoId',cambios) && igual(a,b,e,'urgencia',cambios))
+ return acc=='referencia' ? igual(a,b,e,'clasif',cambios)
+ : acc=='emision_ot_urgente' ? (igual(a,b,e,'mantenimientoIds',cambios) && igual(a,b,e,'mantenimientoId',cambios) && igual(a,b,e,'urgencia',cambios))
  : acc=='area_solicitante' ? igual(a,b,e,'areaSolicitanteId',cambios)
  : acc=='autorizacion' ? igual(a,b,e,'autorizacion',cambios)
  : acc=='verificacion' ? igual(a,b,e,'verificacion',cambios)
@@ -385,7 +393,7 @@ function fidelidad(fid,a,b,e,cambios) {
 
 // ---------- Tabla acción → etapas → campos → rol (observación 2) ----------
 // k = claves modificadas, sin contadores, metadatos ni la etapa (la etapa se controla aparte)
-function k(a, b) { return b.diff(a).affectedKeys().difference(['nEventos', '_m', 'etapa'].toSet()); }
+function k(a, b) { return b.diff(a).affectedKeys().difference(['nEventos', '_m', 'etapa', 'inicioCicloT', 'verificacionNoConformeT', 'esperaAcumuladaMs', 'esperaAcumuladaParcial'].toSet()); }
 function adicionOTValida(fid,a,b,e,cambios) { let anterioresOT=listaOT(a,fid); return cambios.hasAny(['mantenimientoIds']) && cambios.hasOnly(['mantenimientoIds', 'mantenimientoId'])
           && b.mantenimientoIds.size() == anterioresOT.size() + 1 && b.mantenimientoIds.size() <= 50
           && (anterioresOT.size()==0 || b.mantenimientoIds[0:anterioresOT.size()] == anterioresOT)   // orden intacto
@@ -393,12 +401,14 @@ function adicionOTValida(fid,a,b,e,cambios) { let anterioresOT=listaOT(a,fid); r
           && e.refId == b.mantenimientoIds[b.mantenimientoIds.size() - 1]
           && !exists(OT(e.refId)) && getAfter(OT(e.refId)).data.fallaId == fid
           && (b.mantenimientoId==b.mantenimientoIds[0] && (a.get('mantenimientoId',null)==null || b.mantenimientoId==a.mantenimientoId)); }
-function accionValida(fid, a, b, e, cambios, rol) {
+function accionValida(fid, a, b, e, cambios, p) {
   let ea = etapa(a); let eb = b.etapa; let acc = e.get('accion','');
   // El operador condicional evalúa exclusivamente la acción seleccionada.
-  return (rol=='tecnico' ? acc in ['primera_respuesta','medidas_inmediatas','evidencia'] : rol in ['admin','encargado','usuario']) && ((acc in ['area_solicitante','autorizacion','verificacion','conformidad','reapertura'] || (acc=='emision_ot_urgente' && ciclo(a)>1))
-  ? n3Accion(fid,a,b,e,cambios,rol)
-  : acc in ['espera','reanudacion','requisitos','cotizacion','seleccion','comunicacion','compromiso'] ? exAccion(fid,a,b,e,cambios,rol)
+  let admin = p.grupoId=='administrador';
+  return (p.permisos.incidencias==2 ? acc in ['primera_respuesta','medidas_inmediatas','evidencia'] : p.permisos.incidencias==3) && ((acc in ['area_solicitante','autorizacion','verificacion','conformidad','reapertura'] || (acc=='emision_ot_urgente' && ciclo(a)>1))
+  ? n3Accion(fid,a,b,e,cambios,admin)
+  : acc in ['espera','reanudacion','requisitos','cotizacion','seleccion','comunicacion','compromiso'] ? exAccion(fid,a,b,e,cambios,admin)
+  : acc == 'referencia' ? (admin && ea==eb && a.get('clasif',null) is map && soloCampo(cambios,'clasif') && clasifValida(b.clasif) && b.clasif.diff(a.clasif).affectedKeys().hasOnly(['ref']))
   : acc == 'plazo' ? (ea == eb && !final(ea) && soloCampo(cambios, 'plazo') && esFecha(b.plazo))
   : acc == 'primera_respuesta' ? (ea == eb && !final(ea) && soloCampo(cambios, 'primeraRespuesta')
       && a.get('primeraRespuesta', null) == null && sello(b.primeraRespuesta))
@@ -407,7 +417,7 @@ function accionValida(fid, a, b, e, cambios, rol) {
   : acc == 'evidencia' ? (ea == eb && soloCampo(cambios, 'nEvidencias') && b.nEvidencias == a.get('nEvidencias', 0) + 1
       && b.nEvidencias <= 100 && e.evidenciaId == 'EV-' + string(b.nEvidencias) && !exists(EVI(fid, e.evidenciaId))
       && getAfter(EVI(fid, e.evidenciaId)).data.anulada == false)
-  : (rol=='admin' && (
+  : (admin && (
   acc == 'anulacion_evidencia' ? (ea == eb && cambios.size() == 0 && e.evidenciaId is string
       && get(EVI(fid, e.evidenciaId)).data.anulada == false && getAfter(EVI(fid, e.evidenciaId)).data.anulada == true)
   : acc == 'evaluacion' ? (ea in ['registrada', 'evaluada'] && eb == 'evaluada' && cambios.hasAny(['evaluacion'])
@@ -455,11 +465,28 @@ function accionValida(fid, a, b, e, cambios, rol) {
   : false)));
 }
 
+function n6EsperaAcumulada(a,b) {
+ let previo=a.get('esperaAcumuladaMs',0);
+ let fin=a.espera.t+duration.value(b.esperaAcumuladaMs-previo,'ms');
+ return a.espera.t is timestamp && b.esperaAcumuladaMs is int && b.esperaAcumuladaMs>=previo
+   && fin>=request.time-duration.value(120,'s') && fin<=request.time+duration.value(120,'s');
+}
+function n6TiemposPadre(a,b,acc) {
+ let x=b.diff(a).affectedKeys();
+ return (!x.hasAny(['inicioCicloT']) || b.inicioCicloT==request.time && (acc=='reapertura'
+      || acc in ['emision_ot','emision_ot_urgente'] && etapa(a)=='evaluada'))
+   && (!x.hasAny(['verificacionNoConformeT']) || acc=='reapertura' && b.verificacionNoConformeT==null
+      || acc=='conformidad' && b.conformidad.resultado=='no_conforme' && b.verificacionNoConformeT==a.verificacion.t)
+   && (!x.hasAny(['esperaAcumuladaMs']) || acc=='reanudacion' && n6EsperaAcumulada(a,b))
+   && (!x.hasAny(['esperaAcumuladaParcial']) || acc=='reanudacion' && !('esperaAcumuladaMs' in a)
+      && x.hasAny(['esperaAcumuladaMs']) && b.esperaAcumuladaParcial is bool);
+}
+
 function actualizarIncidencia(fid,a,b) {
  let ruta=EVT(fid,b.get('nEventos',0)); let e=getAfter(ruta).data; let cambios=k(a,b); let p=perfil();
  return a.get('clase','incidencia')=='incidencia' && contadores(b)
   && b.nEventos==a.get('nEventos',0)+1 && !exists(ruta)
-  && b.etapa is string && coherente(b) && accionValida(fid,a,b,e,cambios,p.rol) && fidelidad(fid,a,b,e,cambios);
+  && b.etapa is string && coherente(b) && n6TiemposPadre(a,b,e.accion) && accionValida(fid,a,b,e,cambios,p) && fidelidad(fid,a,b,e,cambios);
  // El padre valida las claves y etapa; el evento nuevo obligatorio valida TODOS los valores.
 }
 function referenciasEmision(fid,d) {
@@ -505,22 +532,22 @@ function anulacionEvidenciaValida(fid,vid,a,b) {
 }
 
 match /fallas/{fid} {
-  allow read: if activo();
-  allow create: if registraIncidencia() && fallaNuevaValida(fid, request.resource.data);
+  allow read: if nivel('incidencias',1);
+  allow create: if nivel('incidencias',2) && fallaNuevaValida(fid, request.resource.data);
   allow update: if activo() && actualizarIncidencia(fid,resource.data,request.resource.data);
   allow delete: if false;
 
   match /eventos/{eid} {
-    allow read: if activo();
-    allow create: if registraIncidencia() && eventoValido(fid,eid,request.resource.data);
+    allow read: if nivel('incidencias',1);
+    allow create: if nivel('incidencias',2) && eventoValido(fid,eid,request.resource.data);
     allow update, delete: if false;
   }
   match /evidencias/{vid} {
-    allow read: if activo();
-    allow create: if registraIncidencia()
+    allow read: if nivel('incidencias',1);
+    allow create: if nivel('incidencias',2)
       && request.resource.data.keys().hasOnly(['tipo','numero','fecha','enlace','descripcion','u','t','anulada','ruta','version','docId','estadoDoc'])
       && request.resource.data.tipo in ['documento','acta','correo','informe','foto','otro','cotizacion','memorando','contrato','plano']
-      && exDocumento(fid,request.resource.data)
+      && exDocumento(fid,request.resource.data) && admDocValido(request.resource.data.get('numero',null))
       && (request.resource.data.get('numero', null) == null || txt(request.resource.data.numero, 1, 100))
       && (request.resource.data.get('fecha', null) == null || esFecha(request.resource.data.fecha))
       && txt(request.resource.data.descripcion, 1, 500)
@@ -537,20 +564,20 @@ match /fallas/{fid} {
   }
   // Paso 5: cotizaciones (solo Administración) y comunicaciones; altas inmutables con evento en la misma operación.
   match /cotizaciones/{cid} {
-    allow read: if activo();
+    allow read: if nivel('incidencias',1);
     allow create: if admin() && cotizacionNueva(fid,cid,request.resource.data);
     allow update, delete: if false;
   }
   match /comunicaciones/{cid} {
-    allow read: if activo();
-    allow create: if activo() && rol() in ['admin','encargado','usuario'] && comunicacionNueva(fid,cid,request.resource.data);
-    allow update: if activo() && rol() in ['admin','encargado','usuario'] && cierreCompromiso(fid,cid,resource.data,request.resource.data);
+    allow read: if nivel('incidencias',1);
+    allow create: if nivel('incidencias',3) && comunicacionNueva(fid,cid,request.resource.data);
+    allow update: if nivel('incidencias',3) && cierreCompromiso(fid,cid,resource.data,request.resource.data);
     allow delete: if false;
   }
 }
 // Inicio cuenta compromisos de todos los expedientes con una sola consulta de grupo.
 match /{ruta=**}/comunicaciones/{cid} {
-  allow read: if activo();
+  allow read: if nivel('incidencias',1);
 }
 
 // ---------- Paso 5 · Expediente completo (etapa «Estimate» de openMAINT) ----------
@@ -571,14 +598,14 @@ function seleccionValida(fid,m) {
  return m is map && m.keys().hasOnly(['cotizacionId','validaHasta','motivo','u','t']) && txt(m.motivo,1,500)
   && m.cotizacionId is string && c is map && m.get('validaHasta',null)==c.get('validaHasta',null) && exSello(m);
 }
-function exAccion(fid,a,b,e,cambios,rol) {
+function exAccion(fid,a,b,e,cambios,admin) {
  let ea=etapa(a); let acc=e.accion;
  return ea==b.etapa && (acc in ['comunicacion','compromiso']
   ? (acc=='comunicacion'
     ? (soloCampo(cambios,'nComunicaciones') && b.nComunicaciones==a.get('nComunicaciones',0)+1 && b.nComunicaciones<=300
       && e.refId=='COM-'+string(b.nComunicaciones) && !exists(COM(fid,e.refId)) && getAfter(COM(fid,e.refId)).data.cierre==null)
     : (cambios.size()==0 && e.refId is string && get(COM(fid,e.refId)).data.cierre==null && getAfter(COM(fid,e.refId)).data.cierre!=null))
-  : (rol=='admin' && !final(ea) && (
+  : (admin && !final(ea) && (
    acc=='espera' ? (ea in ['registrada','evaluada','en_atencion'] && soloCampo(cambios,'espera') && a.get('espera',null)==null && esperaValida(b.espera))
    : acc=='reanudacion' ? (soloCampo(cambios,'espera') && a.get('espera',null)!=null && b.espera==null && txt(e.get('motivo',''),1,500))
    : acc=='requisitos' ? (soloCampo(cambios,'requisitos') && b.requisitos is list && b.requisitos.size()>=1 && b.requisitos.size()<=20
@@ -603,6 +630,7 @@ function cotizacionNueva(fid,cid,d) {
   && (d.get('evidenciaId',null)==null || exists(EVI(fid,d.evidenciaId)))
   && exSello(d);
 }
+function admDocValido(v) { return !(v is string) || v.size()<8 || v[0:8]!='ADM-DOC-' || v.matches('^ADM-DOC-[0-9]{5}$'); }
 function comunicacionNueva(fid,cid,d) {
  let n=getAfter(F(fid)).data.get('nComunicaciones',0); let c=d.get('compromiso',null);
  return cid=='COM-'+string(n) && n==get(F(fid)).data.get('nComunicaciones',0)+1
@@ -610,7 +638,7 @@ function comunicacionNueva(fid,cid,d) {
   && d.fecha is string && d.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2})?$')
   && d.medio in ['correo','llamada','whatsapp','reunion','visita','carta']
   && txt(d.de,1,120) && txt(d.para,1,120) && txt(d.texto,1,500) && (d.get('ruta',null)==null || txt(d.ruta,3,500))
-  && (c==null || (c is map && c.keys().hasOnly(['quien','que','para']) && txt(c.quien,1,120) && txt(c.que,1,300) && esFecha(c.para)))
+  && (c==null || (c is map && c.keys().hasOnly(['quien','que','para']) && txt(c.quien,1,120) && txt(c.que,1,300) && esFecha(c.para) && c.para>=d.fecha[0:10]))
   && d.esperaRespuesta is bool && (d.get('corrigeA',null)==null || exists(COM(fid,d.corrigeA)))
   && d.get('cierre',null)==null && exSello(d);
 }
@@ -618,6 +646,7 @@ function cierreCompromiso(fid,cid,a,b) {
  let despues=getAfter(F(fid)).data; let ev=getAfter(EVT(fid,despues.nEventos)).data; let c=b.get('cierre',null);
  return a.get('cierre',null)==null && (a.get('compromiso',null)!=null || a.get('esperaRespuesta',false)==true)
   && b.diff(a).affectedKeys().hasOnly(['cierre'])
+  && (b.get('compromiso',null)==a.get('compromiso',null) || b.compromiso.para>=b.fecha[0:10])
   && c is map && c.keys().hasOnly(['tipo','nota','u','t']) && c.tipo in ['cumplido','respondido','sin_efecto']
   && (c.get('nota',null)==null || txt(c.nota,1,500)) && exSello(c)
   && despues.nEventos==get(F(fid)).data.get('nEventos',0)+1 && ev.accion=='compromiso' && ev.refId==cid;
@@ -696,18 +725,18 @@ function conformidadValida(a,b) {
 ;
  // El respaldo se comprueba íntegro en el evento nuevo obligatorio de conformidad.
 }
-function n3Accion(fid,a,b,e,cambios,rol) {
+function n3Accion(fid,a,b,e,cambios,admin) {
  let ea=etapa(a); let eb=b.etapa; let acc=e.get('accion','');
  return a.get('clase','')=='incidencia' && (
   acc=='area_solicitante' ? (ea==eb && ea in ['registrada','evaluada','en_atencion']
    && soloCampo(cambios,'areaSolicitanteId') && a.get('conformidad',null)==null && a.get('verificacion',null)==null
-   && (a.get('areaSolicitanteId',null)==null ? !('motivo' in e) : (rol=='admin' && ciclo(a)==1 && txt(e.get('motivo',''),1,500)))
+   && (a.get('areaSolicitanteId',null)==null ? !('motivo' in e) : (admin && ciclo(a)==1 && txt(e.get('motivo',''),1,500)))
    && areaSolicitanteActiva(b.areaSolicitanteId))
   : acc=='conformidad' ? (ea=='verificada' && cambios.hasAny(['conformidad'])
    && cambios.hasOnly(['conformidad','cierre','verificacion'])
    && (b.conformidad.resultado=='conforme' ? (b.get('verificacion',null)==a.verificacion && cambios.hasAny(['cierre'])) : !cambios.hasAny(['cierre']))
    && conformidadValida(a,b))
-  : (rol=='admin' && (
+  : (admin && (
    acc=='autorizacion' ? (ea==eb && soloCampo(cambios,'autorizacion') && autorizacionValida(a,b))
    : acc=='verificacion' ? (ea=='en_atencion' && soloCampo(cambios,'verificacion') && verificacionValida(a,b))
    : acc=='reapertura' ? (ea=='cerrada' && eb=='en_atencion'
@@ -749,16 +778,19 @@ function n5TerminaOT(f) {
   && request.resource.data.get('proveedorId',null)==resource.data.get('proveedorId',null)
   && request.resource.data.get('tecnico','')==resource.data.get('tecnico','');
 }
-function guardaIntervencion(col, id) {
+function guardaIntervencion(col, id, p) {
  let fid=request.resource.data.get('fallaId',null);
  let fallaAntes=request.method=='create' ? null : resource.data.get('fallaId',null);
  return (request.method=='create' || fid==fallaAntes)
-  && (fid==null ? true : intervencionLigada(col,id,fid));
+  && (fid==null || (p.permisos.incidencias>0 && intervencionLigada(col,id,fid)));
+}
+function puEscribeOT(mid,p) {
+  return tieneNivel(p,'mantenimiento',3) && guardaIntervencion('mantenimientos',mid,p);
 }
 match /mantenimientos/{mid} {
-  allow read: if activo();
-  allow create, update: if puedeEscribir() && guardaIntervencion('mantenimientos', mid);
-  allow delete: if puedeEscribir(); // del() exige escritura; Técnico/Consulta excluidos
+  allow read: if nivel('mantenimiento',1);
+  allow create, update: if signed() && puEscribeOT(mid,perfil());
+  allow delete: if nivel('mantenimiento',3);
 }
 // N5: solo los campos nuevos; las demás escrituras conservan sus permisos.
 function n5Cambio(a,b,campos) { return b.diff(a).affectedKeys().hasAny(campos); }
@@ -768,9 +800,12 @@ function n5Politica(a,b) {
   && b.get('exigeCierre','no') in ['no','verificacion','verificacion_y_conformidad']
   && b.get('verificacionIndividual',false) is bool && n5Sello(b.cierreSello));
 }
-function n5Critico(a,b) {
- return !n5Cambio(a,b,['critico','criticoSello']) || (esAdmin() && b.sistemaId is string
-  && b.critico is bool && n5Sello(b.criticoSello));
+function n5Critico(b,cambios) {
+ return !cambios.hasAny(['critico','criticoSello','zona'])
+  || (!cambios.hasAny(['zona']) || z1SelloZona(b)
+      || b.get('sistemaId','')!='' && b.get('sistemaId',null) is string && b.zona is string)
+    && (!cambios.hasAny(['critico','criticoSello']) || esAdmin() && b.sistemaId is string
+      && b.critico is bool && n5Sello(b.criticoSello));
 }
 function n5Nivel(v) {
  let p=get(/databases/$(db)/documents/planesPreventivos/$(v.planId)).data;
@@ -837,45 +872,688 @@ function n5CierreOS(id,c) {
  // Las visitas adicionales y el detalle de pendientes se comprueban íntegros en la app.
 }
 
-match /ordenesCompra/{oid} {
-  allow read: if activo();
-  allow create: if puedeEscribir() && (esAdmin() || (request.resource.data.get('estado','')=='borrador' && request.resource.data.get('fallaId',null)==null))
-    && guardaIntervencion('ordenesCompra', oid) && n5ConformidadOS(request.method=='create'?{}:resource.data,request.resource.data);
-  allow update: if puedeEscribir() && (esAdmin() || (resource.data.get('estado','')=='borrador' && request.resource.data.get('estado','')=='borrador'
-      && resource.data.get('fallaId',null)==null && request.resource.data.get('fallaId',null)==null))
-    && (resource.data.get('estado','')=='borrador' || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['fallaId','clase','fecha','proveedorId','areaId','items','noAfectoIgv','subtotal','igv','total','condiciones','observaciones','mantenimientoId','visitaId','contratoId','anexo','cotizacion']))
-    && guardaIntervencion('ordenesCompra', oid) && n5ConformidadOS(request.method=='create'?{}:resource.data,request.resource.data);
-  allow delete: if esAdmin(); // ocPermiso(id,null)
+// CE · Las escrituras especializadas conservan las transiciones de la orden.
+function ceSellado(d) { return d.u==request.auth.uid && d.t==request.time; }
+function ceTexto(s,n) { return txt(s,1,n) && s.matches('(?s).*[^\\s].*'); }
+function ceAdmDoc(s) { return s==null || s is string && s.matches('^ADM-DOC-[0-9]{5}$'); }
+function ceMes(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])$'); }
+function ceValor(v) { return v is number && v>=0 && v<=90071992547409; }
+function ceCent(v) { return int(v*100+0.5); }
+function ceImportes(o,m) {
+ let igv=o.noAfectoIgv?0:int((ceCent(m)*18+50) / 100) / 100.0;
+ return o.subtotal==m && o.igv==igv && ceCent(o.total)==ceCent(m)+ceCent(igv);
+}
+function ceCT(id) { return /databases/$(db)/documents/contratos/$(id); }
+function cePR(id,p) { return /databases/$(db)/documents/contratos/$(id)/periodos/$(p); }
+function ceAD(id,v) { return /databases/$(db)/documents/contratos/$(id)/adendas/$('AD-'+string(v)); }
+function ceSP(id,v) { return /databases/$(db)/documents/ordenesCompra/$(id)/sustentos/$('SP-'+string(v)); }
+function ceSustentoCampos() { return ['sustentoEstado','nSustentos','observacion']; }
+function ceRecepcionCampos() { return ['ceBienItems','ceRecepcion']; }
+function cePeriodoCampos() { return ['periodoId','cePeriodoCambio','ceAprobacionSello','ceAtencionSello']; }
+function ceOrdenCampos() { return ceSustentoCampos().concat(ceRecepcionCampos()).concat(cePeriodoCampos()); }
+function ceSustentoPadre(id,a,b) {
+ let n=a.get('nSustentos',0);
+ let estado=a.get('sustentoEstado',null);
+ return a.estado=='atendida' && b.diff(a).affectedKeys().hasOnly(ceSustentoCampos().concat(['_m']))
+  && ((estado in [null,'observado'] && b.sustentoEstado=='remitido' && b.nSustentos==n+1 && b.observacion==null
+      && getAfter(ceSP(id,n+1)).data.t==request.time)
+   || (estado=='remitido' && b.sustentoEstado=='observado' && b.nSustentos==n
+      && b.observacion.keys().hasOnly(['texto','u','t']) && ceSellado(b.observacion) && ceTexto(b.observacion.texto,3000)));
+}
+function ceDocumento(d,k) {
+ return d.keys().hasOnly(['clave','estado','ruta','razon']) && d.clave==k
+  && ((d.estado=='incluido' && ceTexto(d.ruta,2000) && d.razon=='')
+   || (d.estado=='no_aplica' && d.ruta=='' && ceTexto(d.razon,2000)));
+}
+function ceSustentoNuevo(id,sp,d) {
+ let a=get(OS(id)).data;
+ let b=getAfter(OS(id)).data;
+ let c=d.comprobante;
+ let r=d.remision;
+ let docs=d.documentos;
+ return a.estado=='atendida' && b.estado=='atendida' && a.get('sustentoEstado',null) in [null,'observado']
+  && b.sustentoEstado=='remitido' && b.nSustentos==a.get('nSustentos',0)+1 && sp=='SP-'+string(b.nSustentos)
+  && d.keys().hasOnly(['comprobante','diferencia','motivoDiferencia','documentos','remision','observacionPrevia','u','t','_m'])
+  && ceSellado(d) && d.observacionPrevia==a.get('observacion',null)
+  && c.keys().hasOnly(['tipo','serie','numero','fecha','importe']) && c.tipo in ['factura','rhe','boleta']
+  && ceTexto(c.serie,100) && ceTexto(c.numero,100) && esFecha(c.fecha) && ceValor(c.importe)
+  && d.diferencia==(ceCent(c.importe)-ceCent(a.total)) / 100.0 && txt(d.motivoDiferencia,0,3000)
+  && (d.diferencia==0 || ceTexto(d.motivoDiferencia,3000))
+  && docs is list && docs.size()==5 && ceDocumento(docs[0],'os') && ceDocumento(docs[1],'acta')
+  && ceDocumento(docs[2],'comprobante') && ceDocumento(docs[3],'guia') && ceDocumento(docs[4],'evidencias')
+  && r.keys().hasOnly(['destino','fecha','admDoc']) && r.destino in ['contabilidad','tesoreria'] && esFecha(r.fecha) && ceAdmDoc(r.admDoc);
 }
 
+function ceContratoCampos() { return ['modalidad','servicio','periodicidad','montoPeriodo','areaConformidadId','entregables','alcance','version','ceContratoSello','ceGeneracion']; }
+function ceContratoNuevo(c) {
+ return c.modalidad=='periodico' && c.periodicidad in ['mensual','bimestral','trimestral'] && c.version==0
+  && !c.keys().hasAny(['ceGeneracion']) && c.planIds==[] && c.activo==true && c.noAfectoIgv is bool
+  && ceTexto(c.servicio,500) && ceTexto(c.referencia,200) && ceValor(c.montoPeriodo)
+  && ceTexto(c.alcance,4000) && c.entregables is list && ceSellado(c.ceContratoSello)
+  && esFecha(c.vigenciaDesde) && esFecha(c.vigenciaHasta) && c.vigenciaHasta>=c.vigenciaDesde
+  && l1Activo('proveedores',c.proveedorId) && l1Activo('areas',c.areaConformidadId);
+}
+function ceContratoGeneracion(a,b,col) {
+ let g=b.ceGeneracion;
+ return col.hasOnly(['ceGeneracion','_m']) && a.activo==true && ceSellado(g)
+  && g.keys().hasOnly(['ids','u','t']) && g.ids is list && g.ids.size()>=1 && g.ids.size()<=12
+  && g.ids.toSet().size()==g.ids.size();
+}
+function ceAdendaCampo(c,prev,a,b,k) {
+ return k in c ? k in prev && c[k]==b[k] && prev[k]==a[k] && a[k]!=b[k] : !(k in prev) && a[k]==b[k];
+}
+function ceAdendaDatos(d,a,b) {
+ let c=d.cambios;
+ let p=d.prev;
+ return d.keys().hasOnly(['numero','fecha','ruta','admDoc','cambios','prev','u','t','_m'])
+  && ceSellado(d) && ceTexto(d.numero,200) && esFecha(d.fecha) && ceTexto(d.ruta,2000) && ceAdmDoc(d.admDoc)
+  && c.keys().hasOnly(['vigenciaHasta','montoPeriodo','desdePeriodo','alcance','entregables'])
+  && p.keys().hasOnly(['vigenciaHasta','montoPeriodo','alcance','entregables']) && p.size()>0
+  && ceAdendaCampo(c,p,a,b,'vigenciaHasta') && esFecha(b.vigenciaHasta) && b.vigenciaHasta>=b.vigenciaDesde
+  && ceAdendaCampo(c,p,a,b,'alcance') && ceTexto(b.alcance,4000)
+  && ceAdendaCampo(c,p,a,b,'entregables') && b.entregables is list
+  && ceAdendaCampo(c,p,a,b,'montoPeriodo') && ceValor(b.montoPeriodo)
+  && ('montoPeriodo' in c ? ceMes(c.desdePeriodo) : !('desdePeriodo' in c));
+}
+function ceAdenda(id,k,d) {
+ let a=get(ceCT(id)).data;
+ let b=getAfter(ceCT(id)).data;
+ return a.modalidad=='periodico' && b.version==a.version+1 && k=='AD-'+string(b.version) && ceAdendaDatos(d,a,b);
+}
+function ceContratoActualiza(id,a,b) {
+ let cambios=b.diff(a).affectedKeys();
+ return a.get('modalidad','por_visita')=='por_visita'
+  ? !cambios.hasAny(ceContratoCampos())
+  : (ceContratoGeneracion(a,b,cambios)
+    || (cambios.hasOnly(['vigenciaHasta','montoPeriodo','alcance','entregables','version','ceContratoSello','_m'])
+     && b.version==a.version+1 && ceSellado(b.ceContratoSello) && getAfter(ceAD(id,b.version)).data.t==request.time));
+}
+function cePeriodoNuevo(id,k,p) {
+ let c=getAfter(ceCT(id)).data;
+ return p.keys().hasOnly(['desde','hasta','monto','osId','version','entregables','conformidades','nConformidades','tieneConforme','u','t','_m'])
+  && c.modalidad=='periodico' && c.activo==true && c.ceGeneracion.t==request.time && k in c.ceGeneracion.ids
+  && ceMes(k) && esFecha(p.desde) && p.desde.matches('^'+k+'-.*') && esFecha(p.hasta)
+  && p.desde>=c.vigenciaDesde && p.hasta<=c.vigenciaHasta && p.desde<=p.hasta
+  && p.osId=='O-'+id+'-'+k && ceSellado(p) && p.version==c.version && p.monto==c.montoPeriodo
+  && p.entregables is list && p.entregables.size()==c.entregables.size()
+  && p.conformidades=={} && p.nConformidades==0 && p.tieneConforme==false;
+}
+function cePeriodoConformidad(a,b,col) {
+ let n=string(a.nConformidades+1);
+ let d=b.conformidades[n];
+ return col.hasOnly(['entregables','conformidades','nConformidades','tieneConforme','_m'])
+  && b.nConformidades==a.nConformidades+1 && b.conformidades.diff(a.conformidades).affectedKeys().hasOnly([n])
+  && b.entregables is list && b.entregables.size()==a.entregables.size()
+  && getAfter(OS(a.osId)).data.estado=='borrador'
+  && d.keys().hasOnly(['resultado','motivo','personaId','ruta','u','t']) && ceSellado(d)
+  && d.resultado in ['conforme','observado'] && txt(d.motivo,0,3000) && ceTexto(d.ruta,2000)
+  && (d.resultado=='conforme' || ceTexto(d.motivo,3000))
+  && d.personaId is string && l1Activo('personas',d.personaId) && b.tieneConforme==(a.tieneConforme || d.resultado=='conforme');
+}
+function ceAdendaMonto(id,k,cambio,m) {
+ let c=getAfter(ceCT(id)).data;
+ let d=getAfter(ceAD(id,cambio.version)).data;
+ return ceSellado(cambio) && c.version==cambio.version && d.t==request.time
+  && d.cambios.desdePeriodo<=k && d.cambios.montoPeriodo==m;
+}
+function cePeriodoActualiza(id,k,a,b) {
+ let cambios=b.diff(a).affectedKeys();
+ return cePeriodoConformidad(a,b,cambios)
+  || (cambios.hasOnly(['monto','cambio','_m']) && a.tieneConforme==false
+   && ceAdendaMonto(id,k,b.cambio,b.monto));
+}
+function ceOSPeriodoNueva(id,o) {
+ let p=getAfter(cePR(o.contratoId,o.periodoId)).data;
+ let c=getAfter(ceCT(o.contratoId)).data;
+ let i=o.items[0];
+ return o.clase=='OS' && o.estado=='borrador' && !o.keys().hasAny(ceSustentoCampos().concat(ceRecepcionCampos()).concat(['ceAprobacionSello','ceAtencionSello']))
+  && o.get('fallaId',null)==null && o.get('visitaId',null)==null && o.get('mantenimientoId',null)==null
+  && p.osId==id && p.t==request.time && ceSellado(o.cePeriodoCambio) && o.cePeriodoCambio.version==p.version
+  && o.fecha==p.desde && o.proveedorId==c.proveedorId && o.areaId==c.areaConformidadId && o.noAfectoIgv==c.noAfectoIgv
+  && o.items.size()==1 && i.cantidad==1 && i.descripcion==c.servicio+' – '+o.periodoId && i.precioUnit==p.monto
+  && ceImportes(o,p.monto);
+}
+function ceOSPeriodoTransicion(id,a,b) {
+ let campos=b.diff(a).affectedKeys();
+ return a.periodoId==b.periodoId && a.contratoId==b.contratoId
+  && ((a.estado=='borrador' && b.estado=='aprobada'
+      && campos.hasOnly(['estado','numero','uAprob','tAprob','ceAprobacionSello','_m'])
+      && ceSellado(b.ceAprobacionSello) && cePeriodoConforme(id,a))
+   || (a.estado=='aprobada' && b.estado=='atendida' && b.conformidad.actaFirmada==true
+      && campos.hasOnly(['estado','conformidad','ceAtencionSello','_m']) && ceSellado(b.ceAtencionSello) && cePeriodoConforme(id,a))
+   || (a.estado in ['borrador','aprobada'] && b.estado=='anulada' && a.get('nSustentos',0)<=0
+      && campos.hasOnly(['estado','motivoAnulacion','uAnul','tAnul','_m']))
+   || (a.estado=='borrador' && campos.hasOnly(['items','subtotal','igv','total','cePeriodoCambio','_m'])
+      && ceOSPeriodoMonto(a,b)));
+}
+function cePeriodoConforme(id,o) {
+ let p=get(cePR(o.contratoId,o.periodoId)).data;
+ return p.osId==id && p.nConformidades>0 && p.conformidades[string(p.nConformidades)].resultado=='conforme';
+}
+function ceOSPeriodoMonto(a,b) {
+ let m=b.items[0].precioUnit;
+ return b.items.size()==1 && b.items[0].diff(a.items[0]).affectedKeys().hasOnly(['precioUnit'])
+  && ceImportes(b,m) && ceAdendaMonto(a.contratoId,a.periodoId,b.cePeriodoCambio,m);
+}
+
+function ceFichaLote(bid,oid,item) {
+ let b=getAfter(/databases/$(db)/documents/bienes/$(bid)).data;
+ return b.origenCompraSello.t==request.time && b.origenCompra.ocId==oid && b.origenCompra.item==item;
+}
+function ceFichaPos(ids,n,oid,item) {
+ return ids.size()<=n || ceFichaLote(ids[n],oid,item);
+}
+function ceItemsRestantes(a,b,x,y) {
+ let quitaA=a.removeAll([x,y]);
+ let quitaB=b.removeAll([x,y]);
+ return a.size()==b.size() && quitaA==quitaB
+  && a.removeAll([x]).size()+1==b.removeAll([x]).size()
+  && b.removeAll([y]).size()+1==a.removeAll([y]).size();
+}
+function ceRecepcionOrden(oid,a,b) {
+ let r=b.ceRecepcion;
+ let i=r.item;
+ let ids=r.bienes;
+ let x=a.items[i];
+ let y=b.items[i];
+ let ma=a.get('ceBienItems',{});
+ let mb=b.ceBienItems;
+ let key=string(i);
+ let n=ma.get(key,false)?x.registrados:0;
+ return a.clase=='OC' && a.estado in ['aprobada','atendida']
+  && b.diff(a).affectedKeys().hasOnly(['ceBienItems','ceRecepcion','items','_m'])
+  && i is int && i>=0 && i<a.items.size() && ceSellado(r) && r.keys().hasOnly(['item','bienes','u','t'])
+  && ids is list && ceItemsRestantes(a.items,b.items,x,y) && y.diff(x).affectedKeys().hasOnly(['esBien','registrados'])
+  && y.registrados is int && y.cantidad is int && y.registrados>=0 && y.registrados<=y.cantidad && y.cantidad>0
+  && (ids.size()==0
+   ? mb.diff(ma).affectedKeys().hasOnly([key]) && y.esBien is bool && mb[key]==y.esBien
+     && ma.get(key,false)!=y.esBien && n==0 && y.registrados==0
+   : a.estado=='atendida' && ma==mb && ma[key]==true && x.esBien==true && y.esBien==true
+     && ids.size()<=10 && ids.toSet().size()==ids.size() && y.registrados==n+ids.size()
+     && ceFichaLote(ids[0],oid,i));
+}
+function ceBienNuevo(bid,b) {
+ let ref=b.origenCompra;
+ let o=getAfter(OS(ref.ocId)).data;
+ let r=o.ceRecepcion;
+ let pos=b.origenCompraSello.pos;
+ return ref.keys().hasOnly(['ocId','item','guia']) && (ref.guia==null || ceTexto(ref.guia,200))
+  && ceSellado(b.origenCompraSello) && b.origenCompraSello.keys().hasOnly(['u','t','pos'])
+  && b.etapa=='recibido' && b.get('codCont','')=='' && b.get('codigo','')=='' && !b.get('_del',false)
+  && b.tipoBienId is string && esFecha(b.fechaRec) && ceTexto(b.lugarRecepcion,500)
+  && o.clase=='OC' && o.estado=='atendida' && o.numero==b.documento
+  && r.t==request.time && r.item==ref.item && pos is int && pos>=0 && pos<r.bienes.size() && r.bienes[pos]==bid
+  // La OC verifica la primera ficha, y cada ficha verifica la siguiente en el mismo lote.
+  && ceFichaPos(r.bienes,pos+1,ref.ocId,ref.item);
+}
+function ceOrigenCampos() { return ['origenCompra','origenCompraSello','lugarRecepcion']; }
+
+function puGuardaOrden(oid,p) {
+  let d=request.resource.data;
+  let a=request.method=='create'?{}:resource.data;
+  let borrador=d.get('estado','')=='borrador' && d.get('fallaId',null)==null;
+  return tieneNivel(p,'compras',3)
+    && (p.grupoId=='administrador' || borrador && (request.method=='create' || a.get('estado','')=='borrador' && a.get('fallaId',null)==null))
+    && ((d.get('mantenimientoId',null)==null && d.get('visitaId',null)==null) || p.permisos.mantenimiento>0)
+    && guardaIntervencion('ordenesCompra',oid,p) && n5ConformidadOS(a,d);
+}
+match /ordenesCompra/{oid} {
+  allow read: if nivel('compras',1);
+  allow create: if !request.resource.data.keys().hasAny(ceOrdenCampos()) && signed() && puGuardaOrden(oid,perfil());
+  allow update: if resource.data.get('periodoId',null)==null && !request.resource.data.diff(resource.data).affectedKeys().hasAny(ceOrdenCampos())
+    && (request.resource.data.get('estado','')!='anulada' || resource.data.get('estado','')=='anulada' || resource.data.get('nSustentos',0)<=0)
+    && (resource.data.get('estado','')=='borrador' || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['fallaId','clase','fecha','proveedorId','areaId','items','noAfectoIgv','subtotal','igv','total','condiciones','observaciones','mantenimientoId','visitaId','contratoId','anexo','cotizacion']))
+    && signed() && puGuardaOrden(oid,perfil());
+  allow create: if request.resource.data.get('periodoId',null)!=null && esAdmin() && ceOSPeriodoNueva(oid,request.resource.data);
+  allow update: if esAdmin() && (
+    request.resource.data.diff(resource.data).affectedKeys().hasAny(ceSustentoCampos()) && ceSustentoPadre(oid,resource.data,request.resource.data)
+    || request.resource.data.diff(resource.data).affectedKeys().hasAny(ceRecepcionCampos()) && ceRecepcionOrden(oid,resource.data,request.resource.data)
+    || resource.data.get('periodoId',null)!=null && ceOSPeriodoTransicion(oid,resource.data,request.resource.data));
+  allow delete: if esAdmin() && !resource.data.keys().hasAny(ceOrdenCampos());
+  match /sustentos/{sp} {
+    allow read: if nivel('compras',1);
+    allow create: if esAdmin() && ceSustentoNuevo(oid,sp,request.resource.data);
+    allow update, delete: if false;
+  }
+}
+
+    // PU. El rol previo se usa solo para que el Administrador instale los grupos.
+    function puAdministradorAnterior(p) {
+      return p.activo==true && !('grupoId' in p) && p.get('rol','')=='admin';
+    }
+    function puGestion() {
+      return activo() && (perfil().get('grupoId','')=='administrador' || puAdministradorAnterior(perfil()));
+    }
+    function puGrupo(id) { return /databases/$(db)/documents/grupos/$(id); }
+    function puPublico(uid) { return /databases/$(db)/documents/usuariosPublicos/$(uid); }
+    function puCatalogosSaneados() {
+      return exists(/databases/$(db)/documents/config/puPrivacidad);
+    }
+    function puSinContacto(d) {
+      return !d.keys().hasAny(['email','correo','telefono','telefonos','celular','contacto',
+        'cuentas','cuenta','cci','cuentasBancarias','banco']);
+    }
+    function puCatalogoValido(p,d) {
+      return p.activo && p.grupoId=='administrador' && puSinContacto(d);
+    }
+    function puNiveles(p) {
+      return p is map && p.keys().hasOnly(['incidencias','mantenimiento','compras','consumibles','patrimonio','inventario','control'])
+        && p.incidencias in [0,1,2,3] && p.mantenimiento in [0,1,3] && p.compras in [0,1,3]
+        && p.consumibles in [0,1,3] && p.patrimonio in [0,1,2,3] && p.inventario in [0,1,3] && p.control in [0,1];
+    }
+    function puGrupoFijo(id,b) {
+      return id!='administrador' || (b.nombre=='Administrador' && b.activo==true && b.rev==1
+        && b.permisos=={'incidencias':3,'mantenimiento':3,'compras':3,'consumibles':3,'patrimonio':3,'inventario':3,'control':1}
+        && b.miembrosActivos>=1);
+    }
+    function puGrupoForma(id,b) {
+      return b.keys().hasOnly(['nombre','descripcion','permisos','rev','activo','miembrosActivos','censoRev','cambio'])
+        && txt(b.nombre,1,100) && txt(b.descripcion,0,500) && puNiveles(b.permisos)
+        && b.activo is bool && b.rev is int && b.rev>0 && b.censoRev is int && b.censoRev>=0
+        && b.miembrosActivos is int && b.miembrosActivos>=0 && (b.activo || b.miembrosActivos==0) && puGrupoFijo(id,b);
+    }
+    function puEnGrupo(p,id) { return p.get('grupoId','')==id; }
+    function puCuentaGrupo(p,id) { return puEnGrupo(p,id) && p.activo ? 1 : 0; }
+    function puTocaCenso(a,b,id) {
+      return puEnGrupo(a,id)!=puEnGrupo(b,id) || puCuentaGrupo(a,id)!=puCuentaGrupo(b,id);
+    }
+    function puCambioCenso(id,a,b) {
+      let p=puUsuario(b.cambio.uid);
+      let antes=exists(p)?get(p).data:{};
+      let despues=getAfter(p).data;
+      return b.cambio=={'uid':b.cambio.uid,'t':request.time} && puTocaCenso(antes,despues,id)
+        && b.censoRev==a.get('censoRev',0)+1
+        && b.miembrosActivos==a.get('miembrosActivos',0)+puCuentaGrupo(despues,id)-puCuentaGrupo(antes,id);
+    }
+    function puGrupoNuevo(id,b) {
+      return puGrupoForma(id,b) && b.rev==1 && b.activo
+        && (id=='administrador' ? puAdministradorAnterior(perfil()) && b.cambio.uid==request.auth.uid && puCambioCenso(id,{},b)
+            : b.miembrosActivos==0 && b.censoRev==0 && !('cambio' in b));
+    }
+    function puGrupoActualiza(id,a,b) {
+      let k=b.diff(a).affectedKeys();
+      return puGrupoForma(id,b)
+        && (k.hasAny(['miembrosActivos','censoRev','cambio'])
+          ? k.hasOnly(['miembrosActivos','censoRev','cambio']) && puCambioCenso(id,a,b)
+          : id!='administrador' && b.rev==a.rev+1);
+    }
+    function puRevisaCenso(uid,id) {
+      let p=puGrupo(id);
+      let d=getAfter(p).data;
+      return d.cambio=={'uid':uid,'t':request.time}
+        && d.censoRev==(exists(p)?get(p).data.censoRev:0)+1;
+    }
+    function puCensosUsuario(uid,a,b) {
+      let g=a.get('grupoId','');
+      let h=b.grupoId;
+      return (!puTocaCenso(a,b,h) || puRevisaCenso(uid,h))
+        && (g=='' || g==h || puRevisaCenso(uid,g));
+    }
+    function puPerfilForma(b) {
+      return b.keys().hasOnly(['nombre','grupoId','permisos','grupoRev','activo','estado','creado','primerAcceso'])
+        && txt(b.nombre,1,200) && txt(b.grupoId,1,120) && b.grupoRev is int && b.activo is bool
+        && (b.activo ? b.estado in ['activo','invitado'] : b.estado=='desactivado')
+        && (!('creado' in b) || b.creado is string || b.creado is timestamp);
+    }
+    function puPerfilGrupo(p) {
+      let g=getAfter(puGrupo(p.grupoId)).data;
+      return p.permisos==g.permisos && p.grupoRev==g.rev && (!p.activo || g.activo);
+    }
+    function puResumen(p) { return {'nombre':p.nombre,'grupoId':p.grupoId,'activo':p.activo}; }
+    function puPerfilPublico(uid,a,b) {
+      return (a.size()>0 && 'grupoId' in a && puResumen(a)==puResumen(b))
+        || getAfter(puPublico(uid)).data==puResumen(b);
+    }
+    function puGrupoAnterior(rol) {
+      return rol=='admin' ? 'administrador' : rol=='tecnico' ? 'tecnico'
+        : rol=='consulta' ? 'consulta' : 'encargado';
+    }
+    function puMigraPerfil(uid,a,b) {
+      return !('grupoId' in a) && b.grupoId==puGrupoAnterior(a.get('rol','usuario'))
+        && b.activo==a.activo && (request.auth.uid!=uid || puAdministradorAnterior(a));
+    }
+    function puCambiaPerfil(uid,a,b) {
+      return ('primerAcceso' in a)==('primerAcceso' in b) && a.get('primerAcceso',null)==b.get('primerAcceso',null)
+        && request.auth.uid!=uid;
+    }
+    function puPrimerAcceso(uid,a,b) {
+      return request.auth.uid==uid && a.activo && a.estado=='invitado' && !('primerAcceso' in a)
+        && b.diff(a).affectedKeys().hasOnly(['primerAcceso']) && b.primerAcceso==request.time;
+    }
+    function puHistoria() {
+      return puGestion() && request.resource.data.keys().hasOnly(['u','t','accion','antes','despues'])
+        && request.resource.data.u==request.auth.uid && request.resource.data.t==request.time
+        && txt(request.resource.data.accion,1,100) && request.resource.data.antes is map && request.resource.data.despues is map;
+    }
+    match /grupos/{id} {
+      allow read: if puGestion();
+      allow create: if puGestion() && puGrupoNuevo(id,request.resource.data);
+      allow update: if esAdmin() && puGrupoActualiza(id,resource.data,request.resource.data);
+      match /historial/{h} {
+        allow read: if puGestion();
+        allow create: if puHistoria();
+      }
+    }
     match /usuarios/{uid} {
-      allow read: if signed() && (request.auth.uid == uid || activo());
-      allow create: if signed() && request.auth.uid == uid
-        && request.resource.data.activo == false && request.resource.data.rol == 'usuario'
-        && request.resource.data.keys().hasOnly(['nombre', 'email', 'activo', 'rol', 'creado']);
-      allow update: if esAdmin() && request.auth.uid != uid
-        && (request.resource.data.rol in ['admin','encargado','tecnico','consulta']
-          || (request.resource.data.rol=='usuario' && resource.data.rol=='usuario'
-            && !(resource.data.activo==false && request.resource.data.activo==true)));
-      allow delete: if false;
+      allow get: if puGestion() || (signed() && request.auth.uid==uid
+        && (!exists(puUsuario(uid)) || ('grupoId' in resource.data && puSinContacto(resource.data))));
+      allow list: if puGestion();
+      allow create: if esAdmin() && request.resource.data.estado=='invitado'
+        && !('primerAcceso' in request.resource.data) && puPerfilForma(request.resource.data)
+        && puPerfilGrupo(request.resource.data) && puCensosUsuario(uid,{},request.resource.data)
+        && puPerfilPublico(uid,{},request.resource.data);
+      allow update: if signed() && puPrimerAcceso(uid,resource.data,request.resource.data)
+        || (puGestion() && puPerfilForma(request.resource.data)
+          && ('grupoId' in resource.data
+            ? puCambiaPerfil(uid,resource.data,request.resource.data)
+            : puMigraPerfil(uid,resource.data,request.resource.data))
+          && puPerfilGrupo(request.resource.data) && puCensosUsuario(uid,resource.data,request.resource.data)
+          && puPerfilPublico(uid,resource.data,request.resource.data));
+      match /historial/{h} {
+        allow read: if puGestion();
+        allow create: if puHistoria();
+      }
+    }
+    match /usuariosPublicos/{uid} {
+      allow read: if activo();
+      allow create, update: if puGestion() && request.resource.data==puResumen(getAfter(puUsuario(uid)).data);
+    }
+    match /usuariosPrivados/{uid} {
+      allow read, write: if puGestion();
+    }
+    match /personasPrivadas/{id} {
+      allow read, write: if esAdmin();
+    }
+    match /proveedoresContacto/{id} {
+      allow read, write: if esAdmin();
+    }
+    match /proveedoresCuentas/{id} {
+      allow read: if nivel('compras',3);
+      allow write: if esAdmin();
+    }
+    match /config/puPrivacidad {
+      allow get: if activo();
+      allow create, update: if esAdmin() && request.resource.data.keys().hasOnly(['version','personas','proveedores'])
+        && request.resource.data.version==1 && request.resource.data.personas is list && request.resource.data.proveedores is list;
+      allow delete: if esAdmin();
+    }
+    // I27. El alcance se congela en el padre. Los cambios de estado del ambiente
+    // actualizan sus dos listas de pendientes en la misma transacción.
+    function i27(t) { return t.get('modo','') == 'ambientes'; }
+    function i27Conteo(t) { return i27(t) && viva(t) && t.fase == 'conteo'; }
+    function i27Reg(t) { return i27(t) && viva(t) && t.fase == 'regularizacion'; }
+    function i27AmbPath(tid,id) { return /databases/$(db)/documents/tomas/$(tid)/ambientes/$(id); }
+    function i27ContPath(tid,id) { return /databases/$(db)/documents/tomas/$(tid)/conteos/$(id); }
+    function i27SalaAntes(p) {
+      return exists(p) ? get(p).data : {'estado':'sin_empezar','inventariador':null,'ausentes':{},'dobles':{},'terminado':null,'reaperturas':0,'cambio':null};
+    }
+    function i27Marca(d) {
+      return d is map && d.keys().hasOnly(['u','t']) && d.u == request.auth.uid && d.t is string;
+    }
+    function i27Nueva(t) {
+      return t.keys().hasOnly(['modo','fase','estado','nombre','anio','sedes','alcance','creado','u','anualCR','esperados','crPorBien','crEstados',
+        'cierresRealizados','cierresEnCurso','ambienteIds','espacioPorBien','ambPorBien','pisoPorBien','custodioPorBien','esperadosPorAmbiente','fueraAmbientes','agrupadores',
+        'pendientesAmbiente','doblesAmbiente','cambioAmbiente','sobrantes','sobrantesPendientes','ubicacionesRevisadas','faltantesRevisados','cierreAmbientes','_m'])
+        && i27Conteo(t) && formaAnual(t) && t.u == request.auth.uid && t._m == request.time
+        && txt(t.nombre,1,150) && t.anio is int && t.anio >= 2027 && t.anio <= 2100
+        && t.sedes is list && t.sedes.size() > 0 && t.sedes.size() <= 7 && t.sedes.hasOnly(['LIM','PIU','TRU','HYO','AQP','JUL','CUZ'])
+        && t.ambienteIds is list && t.ambienteIds.size() > 0 && t.ambienteIds.size() == t.ambienteIds.toSet().size()
+        && t.esperados.size() > 0 && t.esperados.size() == t.esperados.toSet().size()
+        && t.espacioPorBien is map && t.espacioPorBien.keys().hasOnly(t.esperados)
+        && t.get('ambPorBien',{}) is map && t.get('ambPorBien',{}).keys().hasOnly(t.espacioPorBien.keys())
+        && t.pisoPorBien is map && t.pisoPorBien.keys().hasOnly(t.esperados)
+        && t.custodioPorBien is map && t.custodioPorBien.keys().hasOnly(t.esperados)
+        && t.esperadosPorAmbiente is map && t.esperadosPorAmbiente.keys().hasOnly(t.ambienteIds)
+        && t.fueraAmbientes is map && t.esperados.toSet().intersection(t.fueraAmbientes.keys().toSet()).size() == 0
+        && t.pendientesAmbiente == t.ambienteIds && t.doblesAmbiente == [] && t.cambioAmbiente == null
+        && t.sobrantes == [] && t.sobrantesPendientes == 0 && t.ubicacionesRevisadas == {}
+        && t.faltantesRevisados == false && t.cierreAmbientes == null && t.cierresRealizados == 0 && t.cierresEnCurso == 0;
+    }
+    function i27ListaMarca(a,b,id,incluir) {
+      return incluir
+        ? (id in a ? b == a : b.size() == a.size()+1 && b.toSet() == a.toSet().union([id].toSet()))
+        : (b == a.removeAll([id]));
+    }
+    function i27ListasSala(a,b,id,sala) {
+      return i27ListaMarca(a.pendientesAmbiente,b.pendientesAmbiente,id,sala.estado!='terminado')
+        && i27ListaMarca(a.doblesAmbiente,b.doblesAmbiente,id,sala.dobles.size()>0);
+    }
+    function i27PadreSala(tid,a,b) {
+      let id=b.cambioAmbiente;
+      let sala=getAfter(i27AmbPath(tid,id)).data;
+      return id in a.ambienteIds && sala._m==request.time && i27ListasSala(a,b,id,sala)
+        && (a.pendientesAmbiente!=b.pendientesAmbiente || a.doblesAmbiente!=b.doblesAmbiente);
+    }
+    function i27SobranteNuevo(tid,a,b) {
+      let s=b.sobrantes[b.sobrantes.size()-1];
+      let sala=getAfter(i27AmbPath(tid,s.espacioId)).data;
+      return b.sobrantes == a.sobrantes.concat([s]) && b.sobrantesPendientes==a.sobrantesPendientes+1
+        && s.keys().hasOnly(['id','d','etiqueta','cant','espacioId','ub','c','o','cu','nota','u','t'])
+        && txt(s.id,1,100) && txt(s.d,1,300) && txt(s.etiqueta,0,80) && s.cant==1 && s.espacioId in a.ambienteIds
+        && txt(s.ub,1,500) && txt(s.cu,0,150) && txt(s.nota,0,500) && s.u==request.auth.uid && s.t is string
+        && s.c in ['Bueno','Regular','Malo','Por evaluar'] && s.o in ['Operativo','Inoperativo','No probado','No aplica']
+        && sala._m==request.time && sala.cambio.tipo=='sobrante' && sala.cambio.u==s.u && sala.cambio.t==s.t;
+    }
+    function i27SobranteAlta(s) {
+      let p=/databases/$(db)/documents/bienes/$(s.reg);
+      let nuevo=getAfter(p).data;
+      return !(exists(p)) && nuevo._m==request.time && nuevo.espacioId==s.espacioId
+        && nuevo.etapa=='en_uso' && !('codCont' in nuevo) && s.regIds==[s.reg];
+    }
+    function i27SobranteResuelto(antes,despues) {
+      let agregados=despues.sobrantes.removeAll(antes.sobrantes);
+      let quitados=antes.sobrantes.removeAll(despues.sobrantes);
+      return agregados.size()==1 && quitados.size()==1 && despues.sobrantes.size()==antes.sobrantes.size()
+        && !quitados[0].keys().hasAny(['reg','regIds','descartado']) && despues.sobrantesPendientes==antes.sobrantesPendientes-1
+        && (agregados[0].diff(quitados[0]).affectedKeys().hasOnly(['descartado']) && i27Marca(agregados[0].descartado)
+          || agregados[0].diff(quitados[0]).affectedKeys().hasOnly(['reg','regIds']) && i27SobranteAlta(agregados[0]));
+    }
+    function i27ResultadoEscrito(tid,bid) {
+      let b=getAfter(/databases/$(db)/documents/bienes/$(bid)).data;
+      return b._m==request.time && b.ultimoInventario.tomaId==tid;
+    }
+    function i27LoteCierre(tid,a,b) {
+      let c=a.cierreAmbientes;
+      let nuevo=b.cierreAmbientes;
+      let n=nuevo.lote.size();
+      let i=c.aplicados;
+      return nuevo.diff(c).affectedKeys().hasOnly(['aplicados','lote'])
+        && n>=1 && n<=4 && nuevo.aplicados==i+n && nuevo.aplicados<=a.esperados.size()
+        && nuevo.lote[0]==a.esperados[i] && i27ResultadoEscrito(tid,nuevo.lote[0])
+        && (n<2 || nuevo.lote[1]==a.esperados[i+1] && i27ResultadoEscrito(tid,nuevo.lote[1]))
+        && (n<3 || nuevo.lote[2]==a.esperados[i+2] && i27ResultadoEscrito(tid,nuevo.lote[2]))
+        && (n<4 || nuevo.lote[3]==a.esperados[i+3] && i27ResultadoEscrito(tid,nuevo.lote[3]));
+    }
+    function i27InicioCierre(a,b) {
+      let c=b.cierreAmbientes;
+      return a.sobrantesPendientes==0 && a.faltantesRevisados==true
+        && c.keys().hasOnly(['fecha','aplicados','lote','u']) && c.u==request.auth.uid
+        && c.fecha is string && c.aplicados==0 && c.lote==[];
+    }
+    function i27AdminToma(tid,a,b,k) {
+      return esAdmin() && (
+        i27Conteo(a) && k.hasOnly(['fase','_m']) && b.fase=='regularizacion'
+          && a.pendientesAmbiente==[] && a.doblesAmbiente==[]
+        || i27Reg(a) && (a.cierreAmbientes==null
+          ? (k.hasOnly(['ubicacionesRevisadas','_m']) && b.ubicacionesRevisadas is map
+              && b.ubicacionesRevisadas.diff(a.ubicacionesRevisadas).affectedKeys().size()<=1
+              && b.ubicacionesRevisadas.keys().hasAll(a.ubicacionesRevisadas.keys()))
+            || (k.hasOnly(['faltantesRevisados','_m']) && b.faltantesRevisados==true)
+            || (k.hasOnly(['sobrantes','sobrantesPendientes','_m']) && i27SobranteResuelto(a,b))
+            || (k.hasOnly(['cierreAmbientes','faltantesRevisados','_m']) && i27InicioCierre(b,b))
+          : (k.hasOnly(['cierreAmbientes','_m']) && i27LoteCierre(tid,a,b))
+            || (k.hasOnly(['fase','estado','cierre','uCierre','_m']) && b.fase=='cerrada' && b.estado=='cerrada'
+              && b.uCierre==request.auth.uid && b.cierre==a.cierreAmbientes.fecha && a.cierreAmbientes.aplicados==a.esperados.size()))
+      );
+    }
+    function i27EditarToma(tid,a,b) {
+      let k=b.diff(a).affectedKeys();
+      return b._m==request.time &&
+        (i27Conteo(a) && (k.hasOnly(['pendientesAmbiente','doblesAmbiente','cambioAmbiente','_m']) && i27PadreSala(tid,a,b)
+          || k.hasOnly(['sobrantes','sobrantesPendientes','_m']) && i27SobranteNuevo(tid,a,b))
+        || i27AdminToma(tid,a,b,k));
+    }
+    function i27Asignado(x) {
+      return x==null || (x.keys().hasOnly(['uid','nombre']) && i27UsuarioAsignable(x));
+    }
+    function i27UsuarioAsignable(x) {
+      let p=get(/databases/$(db)/documents/usuarios/$(x.uid)).data;
+      return p.activo==true && p.permisos.inventario==3 && p.nombre==x.nombre;
+    }
+    function i27DatosConteo(c,id,u) {
+      return c.keys().hasOnly(['r','espacioId','sede','piso','ambiente','c','o','cu','custodioId','obs','u','t','f','_rev','_m'])
+        && c.r=='Encontrado' && c.espacioId==id && c.u==u && c.t is string && c.f is string && txt(c._rev,1,100)
+        && txt(c.sede,0,150) && txt(c.piso,0,150) && txt(c.ambiente,1,200)
+        && c.c in ['Bueno','Regular','Malo','Por evaluar'] && c.o in ['Operativo','Inoperativo','No probado','No aplica']
+        && txt(c.cu,0,150) && txt(c.obs,0,500)
+        && (c.custodioId==null || c.custodioId is string && l1Activo('personas',c.custodioId));
+    }
+    function i27Ausencia(t,tid,id,a,b,m) {
+      let p=i27ContPath(tid,m.bienId);
+      return t.espacioPorBien.get(m.bienId,'')==id && (!exists(p) || get(p).data.get('espacioId','')!=id)
+        && b.ausentes.diff(a.ausentes).affectedKeys().hasOnly([m.bienId])
+        && b.ausentes[m.bienId]=={'u':m.u,'t':m.t};
+    }
+    function i27Doble(t,tid,id,a,b,m) {
+      let p=i27ContPath(tid,m.bienId);
+      return m.bienId in t.esperados && exists(p) && get(p).data.get('r','')=='Encontrado' && get(p).data.espacioId!=id
+        && !(m.bienId in a.dobles) && b.dobles.diff(a.dobles).affectedKeys().hasOnly([m.bienId])
+        && i27DatosConteo(b.dobles[m.bienId],id,m.u);
+    }
+    function i27ResolverSala(tid,a,b,m) {
+      let p=i27ContPath(tid,m.bienId);
+      return esAdmin() && m.bienId in a.dobles && b.dobles.diff(a.dobles).affectedKeys().hasOnly([m.bienId])
+        && !(m.bienId in b.dobles)
+        && (m.tipo=='conservar' || getAfter(p).data.diff(a.dobles[m.bienId]).affectedKeys().hasOnly(['_m']));
+    }
+    function i27ContarSala(t,tid,id,a,b,m,k) {
+      return a.estado!='terminado' && b.estado=='en_conteo'
+        && (m.tipo=='ausente' && k.hasOnly(['estado','ausentes','cambio','_m']) && i27Ausencia(t,tid,id,a,b,m)
+          || m.tipo=='encontrado' && k.hasOnly(['estado','ausentes','cambio','_m'])
+            && m.bienId in t.esperados && b.ausentes.diff(a.ausentes).affectedKeys().hasOnly([m.bienId])
+            && !(m.bienId in b.ausentes)
+            && getAfter(i27ContPath(tid,m.bienId)).data._m==request.time
+            && getAfter(i27ContPath(tid,m.bienId)).data.espacioId==id
+          || m.tipo=='doble' && k.hasOnly(['estado','dobles','cambio','_m']) && i27Doble(t,tid,id,a,b,m)
+          || m.tipo=='sobrante' && k.hasOnly(['estado','cambio','_m']));
+    }
+    function i27TerminarSala(t,id,a,b,m,k) {
+      let dif=b.ausentes.diff(a.ausentes);
+      return k.hasOnly(['estado','ausentes','terminado','reaperturas','cambio','_m'])
+        && (m.tipo=='reabrir' && a.estado=='terminado' && b.estado=='en_conteo'
+          && b.terminado==null && b.reaperturas==a.reaperturas+1 && a.ausentes==b.ausentes
+        || m.tipo=='terminar' && a.estado!='terminado' && b.estado=='terminado'
+          && b.terminado=={'u':m.u,'t':m.t} && b.reaperturas==a.reaperturas
+          && dif.affectedKeys().hasOnly(t.esperadosPorAmbiente.get(id,[]))
+          && dif.removedKeys().size()==0 && dif.changedKeys().size()==0);
+    }
+    function i27RetirarSala(t,tid,id,a,b,m) {
+      let p=i27ContPath(tid,m.bienId);
+      let c=get(p).data;
+      let anterior=b.retiros[b.retiros.size()-1].anterior;
+      return a.estado=='en_conteo' && t.doblesAmbiente==[] && m.bienId in t.esperados
+        && c.r=='Encontrado' && c.espacioId==id && (c.u==request.auth.uid || esAdmin())
+        && anterior.diff(c).affectedKeys().hasOnly(['_m']) && !('_m' in anterior)
+        && b.retiros==a.get('retiros',[]).concat([{'bienId':m.bienId,'u':m.u,'t':m.t,'anterior':anterior}])
+        && getAfter(p).data=={'_del':true,'_m':request.time};
+    }
+    function i27EditarSala(tid,id,a,b) {
+      let t=toma(tid);
+      let m=b.cambio;
+      let k=b.diff(a).affectedKeys();
+      return i27Conteo(t) && id in t.ambienteIds && b._m==request.time
+        && m is map && m.keys().hasOnly(['tipo','bienId','u','t']) && m.u==request.auth.uid && m.t is string
+        && i27ListasSala(t,tomaDespues(tid),id,b)
+        && (m.tipo=='asignar' && esAdmin() && k.hasOnly(['inventariador','cambio','_m']) && i27Asignado(b.inventariador)
+          || m.tipo in ['elegir','conservar'] && k.hasOnly(['dobles','cambio','_m']) && i27ResolverSala(tid,a,b,m)
+          || m.tipo in ['terminar','reabrir'] && i27TerminarSala(t,id,a,b,m,k)
+          || m.tipo in ['ausente','encontrado','doble','sobrante'] && i27ContarSala(t,tid,id,a,b,m,k)
+          || m.tipo=='quitar' && k.hasOnly(['retiros','cambio','_m']) && i27RetirarSala(t,tid,id,a,b,m));
+    }
+    function i27GuardarConteo(tid,bid,a,b) {
+      let t=toma(tid);
+      let id=b.espacioId;
+      let p=i27AmbPath(tid,id);
+      let sala=getAfter(p).data;
+      return i27Conteo(t) && i27Conteo(tomaDespues(tid)) && bid in t.esperados && id in t.ambienteIds
+        && b._m==request.time && sala._m==request.time && sala.cambio.bienId==bid && sala.cambio.u==request.auth.uid
+        && (sala.cambio.tipo=='encontrado' && sala.estado=='en_conteo' && i27SalaAntes(p).estado!='terminado'
+            && (a.size()==0 || a.get('_del',false) || a.espacioId==id) && i27DatosConteo(b,id,request.auth.uid)
+          || sala.cambio.tipo=='elegir' && esAdmin() && a.size()>0 && a.espacioId!=id
+            && b.diff(get(p).data.dobles[bid]).affectedKeys().hasOnly(['_m']) && !(bid in sala.dobles));
+    }
+    function i27QuitarConteo(tid,bid,a,b) {
+      let sala=getAfter(i27AmbPath(tid,a.espacioId)).data;
+      return b=={'_del':true,'_m':request.time} && i27Conteo(tomaDespues(tid))
+        && sala._m==request.time && sala.cambio.tipo=='quitar' && sala.cambio.bienId==bid && sala.cambio.u==request.auth.uid;
+    }
+    function i27LugarInicial(t,bid,a,id) {
+      let amb=t.get('ambPorBien',{}).get(bid,null);
+      return !(bid in t.espacioPorBien) || amb is string && t.espacioPorBien[bid]==id && id in t.ambienteIds
+        && a.get('amb',null)==amb && i27AmbVigente(id,amb);
+    }
+    function i27AmbVigente(id,amb) {
+      let e=get(/databases/$(db)/documents/espacios/$(id)).data;
+      return e.nivel=='ambiente' && e.get('_del',false)==false && e.get('activo',true)!=false
+        && e.plano is string && e.ambId is string && e.plano+'/'+e.ambId==amb;
+    }
+    function i27UbicacionInicial(bid,a,b) {
+      let m=b.ubicacionInicialInventario;
+      let t=toma(m.tomaId);
+      let c=get(i27ContPath(m.tomaId,bid)).data;
+      let e=b.hist[b.hist.size()-1];
+      let custodio=b.get('custodioId',null);
+      return m.keys().hasOnly(['tomaId','u','t']) && m.u==request.auth.uid && m.t is string
+        && i27Reg(t) && t.cierreAmbientes==null && bid in t.esperados && i27LugarInicial(t,bid,a,b.espacioId)
+        && a.get('espacioId',null)==null && a.get('etapa','')!='baja'
+        && a.get('fuera',null)==null && a.get('salidaPendienteId',null)==null && c.r=='Encontrado' && c.espacioId==b.espacioId
+        && (custodio==a.get('custodioId',null) || a.get('custodioId',null)==null && custodio==c.custodioId && l1Activo('personas',custodio))
+        && historialAgregado(a,b) && e.u==request.auth.uid && e.toma==m.tomaId
+        && e.prev=={'espacioId':null,'custodioId':a.get('custodioId',null)};
+    }
+    function i27Ultimo(bid,a,b) {
+      let x=b.ultimoInventario;
+      let t=toma(x.tomaId);
+      let d=tomaDespues(x.tomaId);
+      let p=i27ContPath(x.tomaId,bid);
+      let encontrado=exists(p) && get(p).data.get('r','')=='Encontrado';
+      let e=b.hist[b.hist.size()-1];
+      return x.keys().hasOnly(['tomaId','anio','resultado','fecha','espacioId'])
+        && i27Reg(t) && t.cierreAmbientes!=null && d._m==request.time && bid in d.cierreAmbientes.lote
+        && t.cierreAmbientes.aplicados<d.cierreAmbientes.aplicados
+        && a.get('ultimoInventario',{}).get('tomaId','')!=x.tomaId
+        && x.anio==t.anio && x.fecha==t.cierreAmbientes.fecha
+        && (encontrado ? x.resultado=='encontrado' && x.espacioId==get(p).data.espacioId
+          : x.resultado=='no_localizado' && x.espacioId==t.espacioPorBien.get(bid,null))
+        && historialAgregado(a,b) && e.u==request.auth.uid && e.toma==x.tomaId
+        && e.prev=={'ultimoInventario':a.get('ultimoInventario',null)};
     }
     match /tomas/{tid} {
-      allow read: if activo();
-      allow create: if admin() && (!anual(request.resource.data) ||
-        (formaAnual(request.resource.data) && viva(request.resource.data)));
-      allow update: if escritorToma() && (adminToma(resource.data, request.resource.data)
-        || usuarioToma(resource.data, request.resource.data));
+      allow read: if nivel('inventario',1);
+      allow create: if admin() && (i27(request.resource.data) ? i27Nueva(request.resource.data) :
+        (!anual(request.resource.data) || (formaAnual(request.resource.data) && viva(request.resource.data))));
+      allow update: if escritorToma() && (i27(resource.data)
+        ? i27EditarToma(tid,resource.data,request.resource.data)
+        : !i27(request.resource.data) && (adminToma(resource.data,request.resource.data) || usuarioToma(resource.data,request.resource.data)));
       allow delete: if false;
+      match /ambientes/{id} {
+        allow read: if nivel('inventario',1);
+        allow create, update: if escritorToma() && i27EditarSala(tid,id,i27SalaAntes(i27AmbPath(tid,id)),request.resource.data);
+        allow delete: if false;
+      }
       match /conteos/{bid} {
-        allow read: if activo();
-        allow create, update: if escritorToma() && conteoEditable(tid, bid)
-          && (request.resource.data.get('_del', false) == true || (
-            request.resource.data.u == request.auth.uid && request.resource.data.r in ['Encontrado', 'Por conciliar', 'No localizado']
-          ));
+        allow read: if nivel('inventario',1);
+        allow create, update: if escritorToma() && (i27(toma(tid))
+          ? (request.resource.data.get('_del',false)
+            ? request.method=='update' && i27QuitarConteo(tid,bid,resource.data,request.resource.data)
+            : i27GuardarConteo(tid,bid,request.method=='create'?{}:resource.data,request.resource.data))
+          : conteoEditable(tid,bid) && (!('zona' in request.resource.data) || z1SelloZona(request.resource.data))
+            && (request.resource.data.get('_del', false)==true || (
+              request.resource.data.u==request.auth.uid && request.resource.data.r in ['Encontrado','Por conciliar','No localizado'])));
         allow delete: if false;
       }
       match /actasCR/{op} {
-        allow read: if activo();
+        allow read: if nivel('inventario',1);
         allow create: if request.resource.data.estado == 'proceso'
           && actaEnProceso(tid, op, request.resource.data);
         allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'resumen', '_m'])
@@ -886,7 +1564,7 @@ match /ordenesCompra/{oid} {
           );
         allow delete: if false;
         match /filas/{bid} {
-          allow read: if activo();
+          allow read: if nivel('inventario',1);
           allow create: if admin()
             && actaEnProceso(tid, op, get(/databases/$(db)/documents/tomas/$(tid)/actasCR/$(op)).data)
             && crBien(toma(tid), bid) == request.resource.data.cr
@@ -900,29 +1578,349 @@ match /ordenesCompra/{oid} {
         }
       }
     }
+    function camposAltaRecibida() {
+      return ['codigo','codCont','tipo','categoria','area','sede','piso','ambiente','ubicacion',
+              'responsable','condicion','oper','fechaAlta','etapa','inv'];
+    }
+    function esAltaRecibida(a,b) {
+      return b.get('etapa','')=='en_uso' && a.get('etapa','')!='en_uso'
+        && (a.get('etapa','')=='recibido' || (b.get('inv',null) is map
+          && b.inv.get('toma','')=='Alta' && b.inv!=a.get('inv',null)));
+    }
+    function altaRecibida(a,b,cambios) {
+      let h=b.hist[b.hist.size()-1];
+      let piso=b.piso.matches('^[0-9].*')?'Piso '+b.piso:b.piso;
+      return a.etapa=='recibido' && !a.get('_del',false)
+        && cambios.hasOnly(camposAltaRecibida().concat(['hist','act','origenDatos','_m']))
+        && identidadConservada(a,b) && !resultadoAnual(a)
+        && (a.get('codCont','')==b.codCont || (a.get('codCont','')=='' && esAdmin()))
+        && txt(b.codCont,0,250) && ceTexto(b.codigo,250)
+        && b.tipo in ['AF','BM'] && txt(b.categoria,0,250)
+        && ceTexto(b.area,250) && ceTexto(b.sede,200) && txt(b.piso,0,200) && txt(b.ambiente,0,250)
+        && b.ubicacion==b.sede+(piso==''?'':' · '+piso)+(b.ambiente==''?'':' · '+b.ambiente)
+        && ceTexto(b.responsable,250) && b.condicion in ['Bueno','Regular','Malo','Por evaluar']
+        && b.oper in ['Operativo','Inoperativo','No probado','No aplica'] && esFecha(b.fechaAlta)
+        && b.inv=={'f':b.fechaAlta,'toma':'Alta','r':'Encontrado'}
+        && b.origenDatos.diff(a.get('origenDatos',{})).affectedKeys().hasOnly(camposAltaRecibida())
+        && historialAgregado(a,b) && h.keys().hasOnly(['tipo','det','u','t'])
+        && h.tipo=='Alta y asignación' && h.u==request.auth.uid && h.t==b.act
+        && h.det==b.codigo+' · '+b.ubicacion+' · custodio '+b.responsable
+        && b._m==request.time;
+    }
+    function camposGarantia() { return ['garantiaHasta','garantiaProveedorId','garantiaSello']; }
+    function garantiaBien(a,b,cambios) {
+      return perfil().grupoId=='administrador' && !a.get('_del',false) && !fichaBloqueada(a)
+        && cambios.hasOnly(camposGarantia().concat(['_m'])) && b._m==request.time
+        && b.garantiaSello.keys().hasOnly(['u','t']) && ceSellado(b.garantiaSello)
+        && (b.garantiaHasta==null || esFecha(b.garantiaHasta))
+        && (b.garantiaProveedorId==null || txt(b.garantiaProveedorId,1,250)
+          && documentoActivo(/databases/$(db)/documents/proveedores/$(b.garantiaProveedorId)));
+    }
+    function actualizaBien(bid,a,b) {
+      let cambios=b.diff(a).affectedKeys();
+      return !cambios.hasAny(['origenCompra','origenCompraSello','lugarRecepcion'])
+        // E2 conserva su alta por enlaces de catálogo; Dar de alta guarda los datos de recepción.
+        && (esAltaRecibida(a,b) && !(cambios.hasOnly(['etapa','espacioId','areaId','custodioId','_m'])
+            && cambios.hasAny(['espacioId','areaId','custodioId']))
+          ? altaRecibida(a,b,cambios)
+          : cambios.hasAny(camposGarantia()) ? garantiaBien(a,b,cambios)
+          : n5Critico(b,cambios) && fichaEditable(bid,a,b,cambios) && e2Bien(bid,a,b,cambios));
+    }
+    // Equipos B-2 y altas de un sobrante tienen un ámbito de escritura
+    // menor al de la ficha patrimonial.
+    function puAltaBien(p,d) {
+      return p.permisos.patrimonio==3
+        || (p.permisos.mantenimiento==3 && d.get('sistemaId','')!=''
+           && d.get('claseOp','')=='instalacion' && d.get('etapa','')=='en_uso'
+           && !d.keys().hasAny(['codCont','inv','idEtq','registroDuplicado','regularizacionCodigo','origenCompra']))
+        || (p.permisos.inventario==3 && d.get('idEtq',0) is int && d.idEtq>=1306
+           && d.get('inv',{}) is map && d.inv.r=='Encontrado' && d.etapa=='en_uso'
+           && d.get('hist',[]).size()==1 && d.hist[0].tipo=='Alta por sobrante de inventario'
+           && d.hist[0].u==request.auth.uid);
+    }
+    function puCambioBienLimitado(p,a,b) {
+      let cambios=b.diff(a).affectedKeys();
+      return (p.permisos.mantenimiento==3 && a.get('sistemaId','')!=''
+          && cambios.hasOnly(['tipoEq','sistemaId','marca','modelo','serie','capacidad','cantidad','unidad','oper','condicion',
+            'obs','componentes','respaldoId','claseOp','etapa','motivoBaja','act','hist','_m'])
+          && (!cambios.hasAny(['etapa']) || a.get('claseOp','')=='instalacion' && a.etapa=='en_uso' && b.etapa=='baja'))
+        || (p.permisos.inventario==3 && cambios.hasOnly(['sede','piso','ambiente','amb','cuad','pt','responsable','ubicacion','act','hist','_m']));
+    }
+    function puEditableBien(p,a,b) {
+      return p.activo && (p.permisos.patrimonio==3 || puCambioBienLimitado(p,a,b));
+    }
     match /bienes/{bid} {
       allow read: if activo();
-      allow create: if escritorToma() && (admin() || !request.resource.data.keys().hasAny(['registroDuplicado', 'regularizacionCodigo']))
-        && invPermitida(bid, request.resource.data.get('inv', null)) && n5Critico({},request.resource.data);
-      allow update: if escritorToma() && n5Critico(resource.data,request.resource.data) && fichaEditable(bid, resource.data, request.resource.data);
+      allow create: if activo() && puAltaBien(perfil(),request.resource.data) && (admin() || !request.resource.data.keys().hasAny(['registroDuplicado', 'regularizacionCodigo']))
+        && !request.resource.data.keys().hasAny(['movId','fuera','sinUso','salidaPendienteId','ultimoInventario','ubicacionInicialInventario','garantiaHasta','garantiaProveedorId','garantiaSello']) && invPermitida(bid, request.resource.data.get('inv', null)) && n5Critico(request.resource.data,request.resource.data.keys())
+        && (!request.resource.data.keys().hasAny(ceOrigenCampos()) || esAdmin() && ceBienNuevo(bid,request.resource.data));
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny(['ultimoInventario','ubicacionInicialInventario'])
+        ? esAdmin() && request.resource.data._m==request.time && !fichaBloqueada(resource.data)
+          && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ubicacionInicialInventario','espacioId','custodioId','hist','_m'])
+              && i27UbicacionInicial(bid,resource.data,request.resource.data)
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimoInventario','hist','_m'])
+              && i27Ultimo(bid,resource.data,request.resource.data))
+        : signed() && puEditableBien(perfil(),resource.data,request.resource.data) && actualizaBien(bid, resource.data, request.resource.data);
       allow delete: if false;
     }
+    // Cumplimiento: rutas de escritura cerradas y contenido documental emitido fijo.
+    function cuId(id) { return txt(id,1,240) && id.matches('^[^/]+$'); }
+    function cuRuta(col,id) { return /databases/$(db)/documents/$(col)/$(id); }
+    function cuSello(s) { return s is map && s.keys().hasOnly(['u','t']) && ceSellado(s); }
+    function cuFuente(s) { return txt(s,9,2000) && s.matches('^https://[^\\s]+$'); }
+    function cuObjetivo(o) {
+      return o.keys().hasOnly(['tipo','id']) && cuId(o.id)
+        && (o.tipo=='sede' || o.tipo=='espacio' && documentoActivo(cuRuta('espacios',o.id))
+          || o.tipo=='bien' && documentoActivo(cuRuta('bienes',o.id)));
+    }
+    function cuObCampos() {
+      return ['titulo','norma','disposicion','fuenteUrl','autoridad','tipo','objeto','sede',
+              'obligacion','responsableId','control','planId','evidencia','periodicidad','activo'];
+    }
+    function cuObDatos(d) {
+      return ceTexto(d.titulo,500) && ceTexto(d.norma,500) && txt(d.disposicion,0,500)
+        && cuFuente(d.fuenteUrl) && ceTexto(d.autoridad,500)
+        && d.tipo in ['legal','contractual','politica','buena_practica','sin_clasificar']
+        && (d.tipo!='legal' || !(d.titulo+' '+d.norma+' '+d.disposicion).matches('(?is).*(^|[^a-z])(ISO|IEC|ANSI|ASTM|NFPA)([^a-z]|$).*'))
+        && cuObjetivo(d.objeto) && ceTexto(d.sede,240)
+        && (d.objeto.tipo!='sede' || d.objeto.id==d.sede)
+        && ceTexto(d.obligacion,4000) && cuId(d.responsableId) && l1Activo('personas',d.responsableId)
+        && txt(d.control,0,3000) && (d.get('planId',null)==null ||
+          cuId(d.planId) && documentoActivo(cuRuta('planesPreventivos',d.planId)))
+        && txt(d.evidencia,0,3000) && txt(d.periodicidad,0,1000) && d.activo is bool;
+    }
+    function cuHist(a,b,accion) {
+      let prev=a.get('hist',{});
+      let id=string(prev.size()+1);
+      let h=b.hist[id];
+      return b.hist is map && b.hist.size()==prev.size()+1 && !prev.keys().hasAny([id])
+        && b.hist.diff(prev).affectedKeys().hasOnly([id])
+        && h.keys().hasOnly(['accion','u','t']) && h.accion==accion && ceSellado(h);
+    }
+    function cuAplicabilidad(v) {
+      return v.keys().hasOnly(['u','t','fuente','normaVigente','modificatorias']) && ceSellado(v)
+        && ceTexto(v.fuente,2000) && v.normaVigente==true && txt(v.get('modificatorias',''),0,3000);
+    }
+    function cuObCambio(a,b,c) {
+      return c.hasOnly(cuObCampos().concat(['hist','aplicabilidad','noAplica','_m']))
+        && (c.hasAny(cuObCampos()) ?
+          cuObDatos(b) && b.aplicabilidad==null && b.noAplica==null && cuHist(a,b,'edicion')
+        : c.hasAny(['noAplica']) && b.noAplica!=null ?
+          a.aplicabilidad!=null && b.aplicabilidad==a.aplicabilidad
+            && b.noAplica.keys().hasOnly(['motivo','u','t']) && ceSellado(b.noAplica)
+            && ceTexto(b.noAplica.motivo,3000) && cuHist(a,b,'no_aplica')
+        : cuAplicabilidad(b.aplicabilidad) && b.noAplica==null && cuHist(a,b,'verificacion'));
+    }
+    match /obligaciones/{id} {
+      allow read: if nivel('control',1);
+      allow create: if esAdmin() && id.matches('^OB-[A-Za-z0-9-]+$')
+        && request.resource.data.keys().hasOnly(cuObCampos().concat(['hist','aplicabilidad','noAplica','_m']))
+        && cuObDatos(request.resource.data) && request.resource.data.activo==true
+        && request.resource.data.aplicabilidad==null && request.resource.data.noAplica==null
+        && cuHist({},request.resource.data,'alta');
+      allow update: if esAdmin()
+        && cuObCambio(resource.data,request.resource.data,request.resource.data.diff(resource.data).affectedKeys());
+      allow delete: if false;
+    }
+
+    function cuDocumentoEmitido(d,desde,hasta) {
+      return d.estado=='vigente' && ceSellado(d) && ceTexto(d.numero,250) && ceTexto(d.ruta,2000)
+        && esFecha(desde) && (hasta==null || esFecha(hasta) && hasta>=desde)
+        && d.version is int && d.version>=1;
+    }
+    function cuVersionNueva(p,id,d,igual) {
+      let a=get(p).data;
+      let b=getAfter(p).data;
+      return a.estado=='vigente' && b.estado=='reemplazado' && b.reemplazo.id==id
+        && ceSellado(b.reemplazo) && d.version==a.version+1 && d.tipo==a.tipo && igual;
+    }
+    function cuVersionAnterior(p,id,a,b,igual) {
+      let v=getAfter(p).data;
+      return a.estado=='vigente' && b.estado=='reemplazado'
+        && b.diff(a).affectedKeys().hasOnly(['estado','reemplazo','_m'])
+        && b.reemplazo.keys().hasOnly(['id','u','t']) && ceSellado(b.reemplazo)
+        && !exists(p) && v.reemplazaId==id && v.estado=='vigente'
+        && v.version==a.version+1 && v.tipo==a.tipo && igual;
+    }
+    function cuDV(id) { return cuRuta('documentosVigentes',id); }
+    function cuPD(pid,id) { return /databases/$(db)/documents/proveedores/$(pid)/documentos/$(id); }
+    function cuDVMismo(a,b) {
+      return a.objeto.sedes.toSet()==b.objeto.sedes.toSet() && a.objeto.bienIds.toSet()==b.objeto.bienIds.toSet()
+        && a.get('tipoOtro','')==b.get('tipoOtro','');
+    }
+    function cuDVNuevo(id,d) {
+      let ant=d.reemplazaId;
+      return d.keys().hasOnly(['tipo','tipoOtro','numero','emisor','objeto','emision','vencimiento','ruta',
+        'admDoc','obligacionIds','version','reemplazaId','estado','poliza','u','t','_m'])
+        && d.tipo in ['licencia','itse','poliza','saneamiento','analisis_agua','otro']
+        && (d.tipo=='otro' ? ceTexto(d.tipoOtro,250) : d.get('tipoOtro','')=='')
+        && (d.tipo=='poliza' ? d.poliza.keys().hasOnly(['aseguradora']) && ceTexto(d.poliza.aseguradora,250)
+                           : d.get('poliza',null)==null)
+        && ceTexto(d.emisor,250) && d.objeto.keys().hasOnly(['sedes','bienIds'])
+        && d.objeto.sedes is list && d.objeto.bienIds is list && d.objeto.sedes.size()+d.objeto.bienIds.size()>0
+        && d.obligacionIds is list && ceAdmDoc(d.admDoc)
+        && cuDocumentoEmitido(d,d.emision,d.vencimiento)
+        && (ant==null ? d.version==1 : cuId(ant) && cuVersionNueva(cuDV(ant),id,d,cuDVMismo(get(cuDV(ant)).data,d)));
+    }
+    function cuRenovacion(a,b) {
+      let r=b.renovacion;
+      let f=getAfter(F(r.fallaId)).data;
+      return a.estado=='vigente' && a.get('renovacion',null)==null
+        && b.diff(a).affectedKeys().hasOnly(['renovacion','_m']) && r.keys().hasOnly(['fallaId','u','t'])
+        && cuId(r.fallaId) && ceSellado(r) && !exists(F(r.fallaId)) && f._m==request.time
+        && f.clasif.tipo=='extraordinaria';
+    }
+    function cuDVVinculo(a,b) {
+      let previo=a.get('hist',{});
+      let clave=string(previo.size()+1);
+      let h=b.hist[clave];
+      let oid=h.obligacionId;
+      let ids=a.obligacionIds;
+      return a.estado=='vigente' && b.diff(a).affectedKeys().hasOnly(['obligacionIds','hist','_m'])
+        && b.hist.size()==previo.size()+1 && !previo.keys().hasAny([clave])
+        && b.hist.diff(previo).affectedKeys().hasOnly([clave])
+        && h.keys().hasOnly(['accion','obligacionId','u','t']) && cuId(oid) && ceSellado(h)
+        && (h.accion=='vincular' ? !ids.hasAny([oid]) && b.obligacionIds==ids.concat([oid])
+          && getAfter(cuRuta('obligaciones',oid)).data.activo==true
+          : h.accion=='desvincular' && ids.hasAny([oid]) && b.obligacionIds==ids.removeAll([oid]));
+    }
+    match /documentosVigentes/{id} {
+      allow read: if nivel('control',1);
+      allow create: if esAdmin() && id.matches('^DV-[A-Za-z0-9-]+$') && cuDVNuevo(id,request.resource.data);
+      allow update: if esAdmin() && (request.resource.data.estado=='reemplazado'
+        ? cuVersionAnterior(cuDV(request.resource.data.reemplazo.id),id,resource.data,request.resource.data,
+          cuDVMismo(resource.data,getAfter(cuDV(request.resource.data.reemplazo.id)).data))
+        : request.resource.data.diff(resource.data).affectedKeys().hasAny(['obligacionIds','hist'])
+          ? cuDVVinculo(resource.data,request.resource.data)
+          : cuRenovacion(resource.data,request.resource.data));
+      allow delete: if false;
+    }
+    match /proveedores/{pid}/documentos/{id} {
+      allow read: if leeDocumentosProveedor();
+      allow create: if esAdmin() && id.matches('^PD-[A-Za-z0-9-]+$') && documentoActivo(cuRuta('proveedores',pid))
+        && cuPDNuevo(pid,id,request.resource.data);
+      allow update: if esAdmin()
+        && cuVersionAnterior(cuPD(pid,request.resource.data.reemplazo.id),id,resource.data,request.resource.data,true);
+      allow delete: if false;
+    }
+    function cuPDNuevo(pid,id,d) {
+      let ant=d.reemplazaId;
+      return d.keys().hasOnly(['tipo','numero','desde','hasta','ruta','version','reemplazaId','estado','u','t','_m'])
+        && cuDocumentoEmitido(d,d.desde,d.hasta) && ceTexto(d.tipo,250)
+        && (ant==null ? d.version==1 : cuId(ant) && cuVersionNueva(cuPD(pid,ant),id,d,true));
+    }
+
+    match /config/requisitosProveedores {
+      allow create, update: if esAdmin() && request.resource.data.keys().hasOnly(['tipos','porEspecialidad','u','t','_m'])
+        && request.resource.data.tipos is list && request.resource.data.porEspecialidad is map
+        && ceSellado(request.resource.data);
+    }
+    function cuContratoDocs(d) {
+      return d.documentosExigidos is list && cuSello(d.documentosExigidosSello);
+    }
+
+    function cuExcepcionDestino(d,antes,despues) {
+      return despues._m==request.time && (antes.size()==0 || antes.get('_m',null)!=request.time)
+        && (d.destino.col=='ordenesCompra' ?
+          perfil().grupoId=='administrador' && despues.clase=='OS' && despues.proveedorId==d.proveedorId && despues.estado=='aprobada'
+            && (antes.size()==0 || antes.estado=='borrador')
+        : d.destino.col=='mantenimientos' ?
+          antes.size()==0 && despues.proveedorId==d.proveedorId && despues.estado=='programado'
+        : d.destino.col=='visitas' && perfil().grupoId=='administrador' && despues.estado=='programada'
+          && (antes.size()==0 || despues.ots!=antes.ots)
+          && (despues.get('contratoId',null)!=null ?
+            get(cuRuta('contratos',despues.contratoId)).data.proveedorId==d.proveedorId
+            : get(cuRuta('planesPreventivos',despues.planId)).data.proveedorId==d.proveedorId));
+    }
+    function cuExcepcion(id,d) {
+      let x=d.destino;
+      let p=cuRuta(x.col,x.id);
+      return d.keys().hasOnly(['proveedorId','documentos','motivo','destino','u','t','_m']) && ceSellado(d)
+        && x.keys().hasOnly(['col','id']) && x.col in ['ordenesCompra','mantenimientos','visitas']
+        && cuId(x.id) && id.matches('^EP-[A-Za-z0-9-]+$') && cuId(d.proveedorId)
+        && ceTexto(d.motivo,3000) && d.documentos is list && d.documentos.size()>0
+        && cuExcepcionDestino(d,exists(p)?get(p).data:{},getAfter(p).data);
+    }
+    match /excepcionesProveedor/{id} {
+      allow read: if leeDocumentosProveedor();
+      allow create: if (request.resource.data.destino.col=='mantenimientos'
+        ? nivel('mantenimiento',3) : esAdmin()) && cuExcepcion(id,request.resource.data);
+      allow update, delete: if false;
+    }
+
+    function cuRelacionValida(id,d) {
+      let o=d.origenId;
+      let x=d.destino;
+      return cuId(o) && cuId(x.id) && !o.matches('.*__.*') && id==d.tipo+'__'+o+'__'+x.tipo+'_'+x.id
+        && x.keys().hasOnly(['tipo','id']) && d.tipo in ['alimenta','respalda','controla','sirve','protege']
+        && (x.tipo=='bien' && d.tipo!='sirve' && o!=x.id && cuBienActivo(x.id)
+          || x.tipo=='espacio' && d.tipo in ['sirve','protege'] && documentoActivo(cuRuta('espacios',x.id)))
+        && cuBienActivo(o) && txt(d.nota,0,1500);
+    }
+    function cuBienActivo(id) {
+      let b=get(cuRuta('bienes',id)).data;
+      return b is map && !b.get('_del',false) && b.get('activo',true)!=false
+        && b.get('etapa','en_uso') in ['en_uso','mantenimiento','baja_solicitada'] && b.get('clase','')!='agrupador';
+    }
+    match /relaciones/{id} {
+      allow read: if activo();
+      allow create: if esAdmin() && request.resource.data.keys().hasOnly(['tipo','origenId','destino','nota','activo','u','t','_m'])
+        && request.resource.data.activo==true && ceSellado(request.resource.data) && cuRelacionValida(id,request.resource.data);
+      allow update: if esAdmin() && ceSellado(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','nota','u','t','_m'])
+        && (resource.data.activo && request.resource.data.activo==false && request.resource.data.nota==resource.data.nota
+          || !resource.data.activo && request.resource.data.activo==true && cuRelacionValida(id,request.resource.data));
+      allow delete: if false;
+    }
+
     // AUD-03: rutas declaradas. No hay permiso residual para colecciones desconocidas.
     match /espacios/{id} { allow read: if activo(); allow write: if esAdmin(); }
     match /areas/{id} { allow read: if activo(); allow write: if esAdmin(); }
-    match /personas/{id} { allow read: if activo(); allow write: if esAdmin(); }
+    match /personas/{id} {
+      allow get: if puGestion() || (activo() && puCatalogosSaneados() && puSinContacto(resource.data));
+      allow list: if puGestion();
+      allow create, update: if signed() && puCatalogoValido(perfil(),request.resource.data);
+      allow delete: if esAdmin();
+    }
     match /tiposBien/{id} { allow read: if activo(); allow write: if esAdmin(); }
-    match /proveedores/{id} { allow read: if activo(); allow write: if esAdmin(); }
-    match /planesPreventivos/{id} { allow read: if activo(); allow create, update: if esAdmin() && n5Politica(request.method=='create'?{}:resource.data,request.resource.data); allow delete: if esAdmin(); }
-    match /presupuestos/{id} { allow read: if activo(); allow write: if esAdmin(); }
-    match /contratos/{id} { allow read: if activo(); allow create, update: if esAdmin() && n5Politica(request.method=='create'?{}:resource.data,request.resource.data); allow delete: if esAdmin(); }
-    match /conciliacionNotas/{id} { allow read: if activo(); allow write: if esAdmin(); }
+    match /proveedores/{id} {
+      allow get: if puGestion() || (activo() && puCatalogosSaneados() && puSinContacto(resource.data));
+      allow list: if puGestion();
+      allow create, update: if signed() && puCatalogoValido(perfil(),request.resource.data);
+      allow delete: if esAdmin();
+    }
+    match /planesPreventivos/{id} { allow read: if nivel('mantenimiento',1); allow create, update: if esAdmin() && n5Politica(request.method=='create'?{}:resource.data,request.resource.data); allow delete: if esAdmin(); }
+    match /presupuestos/{id} { allow read: if nivel('compras',1); allow write: if esAdmin(); }
+    match /contratos/{id} {
+      allow read: if leeContratos();
+      allow create: if esAdmin() && n5Politica({},request.resource.data)
+        && (!request.resource.data.keys().hasAny(['documentosExigidos','documentosExigidosSello']) || cuContratoDocs(request.resource.data))
+        && (!request.resource.data.keys().hasAny(ceContratoCampos()) || ceContratoNuevo(request.resource.data));
+      allow update: if esAdmin() && n5Politica(resource.data,request.resource.data)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['documentosExigidos','documentosExigidosSello'])
+          ? ceContratoActualiza(id,resource.data,request.resource.data)
+          : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['documentosExigidos','documentosExigidosSello','_m'])
+            && cuContratoDocs(request.resource.data));
+      allow delete: if esAdmin() && resource.data.get('modalidad','por_visita')=='por_visita';
+      match /periodos/{k} {
+        allow read: if leeContratos();
+        allow create: if esAdmin() && cePeriodoNuevo(id,k,request.resource.data);
+        allow update: if esAdmin() && cePeriodoActualiza(id,k,resource.data,request.resource.data);
+        allow delete: if false;
+      }
+      match /adendas/{k} {
+        allow read: if leeContratos();
+        allow create: if esAdmin() && ceAdenda(id,k,request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+    match /conciliacionNotas/{id} { allow read: if nivel('inventario',1); allow write: if esAdmin(); }
     match /registrosContables/{id} {
-      allow read: if activo(); allow write: if esAdmin();
-      match /partes/{n} { allow read: if activo(); allow write: if esAdmin(); }
+      allow read: if nivel('inventario',1); allow write: if esAdmin();
+      match /partes/{n} { allow read: if nivel('inventario',1); allow write: if esAdmin(); }
     }
     match /informesInventario/{id} {
-      allow read: if activo(); allow create: if esAdmin();
+      allow read: if nivel('inventario',1); allow create: if esAdmin();
       // Excepción aprobada: solo agregar la aprobación; números y anexo fijos.
       allow update: if esAdmin() && resource.data.get('aprobacion',null)==null
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aprobacion','_m'])
@@ -932,13 +1930,13 @@ match /ordenesCompra/{oid} {
         && request.resource.data.aprobacion.u==request.auth.uid
         && request.resource.data.aprobacion.nombre is string && request.resource.data.aprobacion.fecha is string;
       allow delete: if false;
-      match /partes/{n} { allow read: if activo(); allow create: if esAdmin(); allow update, delete: if false; }
+      match /partes/{n} { allow read: if nivel('inventario',1); allow create: if esAdmin(); allow update, delete: if false; }
     }
-    match /sistemas/{id} { allow read: if activo(); allow create, update: if puedeEscribir(); allow delete: if false; }
-    match /equipos/{id} { allow read: if activo(); allow write: if puedeEscribir(); }
-    match /visitas/{id} { allow read: if activo(); allow create: if esAdmin() && n5Visita({},request.resource.data); allow update: if puedeEscribir() && n5Visita(resource.data,request.resource.data); allow delete: if false; }
-    match /planos/{id} { allow read: if activo(); allow write: if escritorToma(); }
-    match /dudas/{id} { allow read: if activo(); allow write: if escritorToma(); }
+    match /sistemas/{id} { allow read: if activo(); allow create, update: if nivel('mantenimiento',3); allow delete: if false; }
+    match /equipos/{id} { allow read: if activo(); }
+    match /visitas/{id} { allow read: if nivel('mantenimiento',1); allow create: if esAdmin() && n5Visita({},request.resource.data); allow update: if nivel('mantenimiento',3) && n5Visita(resource.data,request.resource.data); allow delete: if false; }
+    match /planos/{id} { allow read: if nivel('patrimonio',1); allow write: if nivel('patrimonio',3); }
+    match /dudas/{id} { allow read: if nivel('inventario',1); allow write: if escritorToma(); }
 
     // Excepción de listas: seis claves conocidas, prefijo intacto, <=10 altas en total.
     function listasIniciales() {
@@ -947,45 +1945,217 @@ match /ordenesCompra/{oid} {
         'lugarEntrega':['Av. Petit Thouars 991 – Almacén'],'plazoEntrega':['Inmediato','7 días','15 días'],
         'especialidad':['Sistema HVAC','Electricidad','Ascensores','Gasfitería']};
     }
-    function listaValoresNuevos(v,n) {
-      return (n<1 || txt(v[0],1,200)) && (n<2 || txt(v[1],1,200))
-        && (n<3 || txt(v[2],1,200)) && (n<4 || txt(v[3],1,200))
-        && (n<5 || txt(v[4],1,200)) && (n<6 || txt(v[5],1,200))
-        && (n<7 || txt(v[6],1,200)) && (n<8 || txt(v[7],1,200))
-        && (n<9 || txt(v[8],1,200)) && (n<10 || txt(v[9],1,200));
+    function textoLista(v) {
+      let n=v.size();
+      return v is string && n>0 && n<=200;
     }
-    function listaAgrega(a,b) {
-      let na=a.size(); let n=b.size()-na;
-      return a is list && b is list && n>=0 && n<=10
-        && (na==0 || b[0:na]==a)
-        && b.toSet().size()-a.toSet().size()==n;
+    function listaValoresNuevos(v) {
+      return textoLista(v[0]) && textoLista(v[1]) && textoLista(v[2]) && textoLista(v[3]) && textoLista(v[4])
+        && textoLista(v[5]) && textoLista(v[6]) && textoLista(v[7]) && textoLista(v[8]) && textoLista(v[9]);
+    }
+    function listaAnexo(a,b) {
+      let na=a.size(); let nuevos=b[na:b.size()];
+      // Conserva el prefijo y admite solo valores distintos que no estaban en la lista.
+      return (na==0 || b[0:na]==a) && nuevos.toSet().size()==nuevos.size() && !a.hasAny(nuevos) ? nuevos : [false];
+    }
+    function listaAltas(a,b) {
+      // Un anexo inválido aporta un valor que textoLista siempre rechaza.
+      return a is list && b is list ? (a==b?[]:listaAnexo(a,b)) : [false];
     }
     function listasSoloAgrega() {
       let base=listasIniciales(); let a=request.method=='create'?base:resource.data; let b=request.resource.data;
-      let u=a.get('unidadCompra',base.unidadCompra); let f=a.get('formaPago',base.formaPago);
-      let p=a.get('plazoPago',base.plazoPago); let l=a.get('lugarEntrega',base.lugarEntrega);
-      let e=a.get('plazoEntrega',base.plazoEntrega); let s=a.get('especialidad',base.especialidad);
-      let nuevos=b.unidadCompra.removeAll(u).concat(b.formaPago.removeAll(f)).concat(b.plazoPago.removeAll(p)).concat(b.lugarEntrega.removeAll(l)).concat(b.plazoEntrega.removeAll(e)).concat(b.especialidad.removeAll(s));
-      return b.keys().hasOnly(['unidadCompra','formaPago','plazoPago','lugarEntrega','plazoEntrega','especialidad','_m'])
-        && a.keys().hasOnly(['unidadCompra','formaPago','plazoPago','lugarEntrega','plazoEntrega','especialidad','_m'])
-        && b.get('_m',request.time)==request.time
-        && (b.unidadCompra==u || listaAgrega(u,b.unidadCompra)) && (b.formaPago==f || listaAgrega(f,b.formaPago)) && (b.plazoPago==p || listaAgrega(p,b.plazoPago))
-        && (b.lugarEntrega==l || listaAgrega(l,b.lugarEntrega)) && (b.plazoEntrega==e || listaAgrega(e,b.plazoEntrega)) && (b.especialidad==s || listaAgrega(s,b.especialidad))
-        && nuevos.size()>=1 && nuevos.size()<=10 && listaValoresNuevos(nuevos,nuevos.size());
+      let campos=['unidadCompra','formaPago','plazoPago','lugarEntrega','plazoEntrega','especialidad','_m'];
+      let nuevos=listaAltas(a.get('unidadCompra',base.unidadCompra),b.unidadCompra)
+        .concat(listaAltas(a.get('formaPago',base.formaPago),b.formaPago))
+        .concat(listaAltas(a.get('plazoPago',base.plazoPago),b.plazoPago))
+        .concat(listaAltas(a.get('lugarEntrega',base.lugarEntrega),b.lugarEntrega))
+        .concat(listaAltas(a.get('plazoEntrega',base.plazoEntrega),b.plazoEntrega))
+        .concat(listaAltas(a.get('especialidad',base.especialidad),b.especialidad));
+      let n=nuevos.size();
+      return b.keys().hasOnly(campos) && a.keys().hasOnly(campos) && b.get('_m',request.time)==request.time
+        && n>=1 && n<=10 && listaValoresNuevos(n==10?nuevos:nuevos.concat(['.','.','.','.','.','.','.','.','.','.'][0:10-n]));
+    }
+    function puEscribeListas(p) {
+      return p.activo && (p.grupoId=='administrador' || p.permisos.compras==3 && listasSoloAgrega());
     }
     function configAdmin(id) {
       return id in ['secuenciaOrdenes','formatoOrdenes','controlContratos','cierreInventario','activoAlias','crPrioridad','sistemasCategorias','formato71','listasInactivas','llavesRotulos','clasifIncidencias']
         || id.matches('^(activo-alias-prev-|toma-r1-|toma-r3-|toma-eliminada-|v3-etiquetas-).*');
     }
-    function configEscritor(id) {
-      return id in ['agrupadores','gruposBienes','etiquetasSecuencia','cuadrantes','ubicacionesV3','responsablesCR']
-        || id.matches('^(agrupador-evento-|grupo-evento-|lote-|toma-r4-|toma-r5-).*');
+    // Z1 · Las ediciones y su historial se confirman en la misma transacción.
+    function z1Ruta() { return /databases/$(db)/documents/config/zonificacion; }
+    function z1Hist(v) { return /databases/$(db)/documents/config/zonificacion/historial/$(string(v)); }
+    function z1FormaHistoria(h,a) {
+      return h.keys().hasOnly(['u','t','tipo','edificio','eje','detalle','codigos','antes']) && h.u==request.auth.uid
+        && h.t==request.time && txt(h.detalle,1,240) && h.antes==a && h.codigos is list;
+    }
+    function z1Intervalo(a,b) { return a is number && b is number && a>=0 && a<b && b<=100; }
+    function z1Zona(id,z) {
+      return z is map && z.size()==7 && z.cod==id && id.matches('^(0[1-9]|[1-9][0-9])$') && txt(z.nombre,0,100)
+        && z1Intervalo(z.x0,z.x1) && z1Intervalo(z.y0,z.y1) && z.alias is list && z.alias.size()==z.alias.toSet().size()
+        && !(id in z.alias) && z.alias.join(',').matches('^([0-9]{2}(,[0-9]{2})*)?$');
+    }
+    function z1Borde(a,b,id,campos) {
+      let v=b[id];
+      return v.diff(a[id]).affectedKeys().hasOnly(campos) && z1Intervalo(v[campos[0]],v[campos[1]]);
+    }
+    function z1Bordes(a,b,ids,eje,i) {
+      let k=ids.size()-i;
+      let campos=eje=='x'?['x0','x1']:['y0','y1'];
+      return (k<1 || z1Borde(a,b,ids[i],campos)) && (k<2 || z1Borde(a,b,ids[i+1],campos))
+        && (k<3 || z1Borde(a,b,ids[i+2],campos)) && (k<4 || z1Borde(a,b,ids[i+3],campos))
+        && (k<5 || z1Borde(a,b,ids[i+4],campos));
+    }
+    function z1Reetiquetar(a,b,ids,tipo) {
+      let nuevo=ids[0] in b.zonas ? ids[0] : ids[1];
+      let otro=nuevo==ids[0] ? ids[1] : ids[0];
+      let x=b.zonas[nuevo];
+      let anterior=a.zonas[otro];
+      return !(otro in b.zonas) && z1Zona(nuevo,x)
+        && b.reservados==a.reservados.concat([otro])
+        && (tipo=='Renombrar'
+          ? !(nuevo in a.zonas) && !(nuevo in a.reservados)
+            && x.diff(anterior).affectedKeys().hasOnly(['cod','nombre','alias'])
+            && x.alias==anterior.alias.concat([otro])
+          : (nuevo in a.zonas) && x.alias==a.zonas[nuevo].alias.concat([otro]).concat(anterior.alias));
+    }
+    function z1Partir(a,b,ids) {
+      let anterior=ids[0] in a.zonas ? ids[0] : ids[1];
+      let nuevo=anterior==ids[0] ? ids[1] : ids[0];
+      return !(nuevo in a.zonas) && !(nuevo in a.reservados) && a.reservados==b.reservados
+        && b.zonas[nuevo].alias==[] && z1Zona(nuevo,b.zonas[nuevo])
+        && b.zonas[anterior].diff(a.zonas[anterior]).affectedKeys().hasOnly(['x1','y1']) && z1Zona(anterior,b.zonas[anterior]);
+    }
+    function z1Edicion(a,b,h) {
+      let id=h.edificio;
+      let previo=a.edificios[id];
+      let e=b.edificios[id];
+      let z=e.zonas;
+      let k=h.codigos;
+      return id in ['CCB','ALM'] && b.diff(a).affectedKeys().hasOnly(['v','edificios'])
+        && b.edificios.diff(a.edificios).affectedKeys()==[id].toSet() && e.diff(previo).affectedKeys().hasOnly(['zonas','reservados'])
+        && z is map && z.size()>0 && z.size()<=99 && k.size()>0 && k.size()==k.toSet().size() && z.diff(previo.zonas).affectedKeys()==k.toSet()
+        && (h.tipo=='Límite'
+          ? k.size()<=10 && h.eje in ['x','y'] && e.reservados==previo.reservados && z1Bordes(previo.zonas,z,k,h.eje,0)
+          : h.eje=='' && (h.tipo=='Renombrar' && k.size()==1
+            ? e.reservados==previo.reservados && z[k[0]].diff(previo.zonas[k[0]]).affectedKeys().hasOnly(['nombre']) && txt(z[k[0]].nombre,0,100)
+            : k.size()==2 && (h.tipo=='Dividir' ? z1Partir(previo,e,k)
+              : h.tipo in ['Renombrar','Unir'] && z1Reetiquetar(previo,e,k,h.tipo))));
+    }
+    // Ambas escrituras son obligatorias. La segunda mitad de un límite extenso
+    // se valida en la entrada de historial para respetar el margen por documento.
+    function z1GuardarHistoria(v,h) {
+      let despues=getAfter(z1Ruta()).data;
+      return v==string(despues.v) && (exists(z1Ruta()) ? despues.v==get(z1Ruta()).data.v+1 : v=='1')
+        && (h.tipo!='Límite' || z1Bordes(h.antes.edificios[h.edificio].zonas,despues.edificios[h.edificio].zonas,h.codigos,h.eje,5));
+    }
+    function z1Escala(e) {
+      return e is map && e.size()==3 && e.confirmada==true && e.medida is number && e.medida>0
+        && e.pxPorMetro is number && e.pxPorMetro>=1 && e.pxPorMetro<=1000
+        && e.pxPorMetro*e.medida>793.96 && e.pxPorMetro*e.medida<793.98;
+    }
+    function z1Guardar(a,b) {
+      let h=getAfter(z1Hist(b.v)).data;
+      return b.v is int && b.v==a.v+1 && z1FormaHistoria(h,a)
+        && (h.tipo=='Escala' ? h.edificio=='' && h.eje=='' && h.codigos.size()==0
+          && b.diff(a).affectedKeys().hasOnly(['v','escala']) && z1Escala(b.escala) : z1Edicion(a,b,h));
+    }
+    function z1Crear(b) {
+      let h=getAfter(z1Hist(1)).data;
+      return b==z1Inicial() && z1FormaHistoria(h,{}) && h.tipo=='Inicio' && h.edificio=='' && h.eje=='' && h.codigos.size()==0;
+    }
+    match /config/zonificacion {
+      allow get: if nivel('patrimonio',1);
+      allow create: if esAdmin() && z1Crear(request.resource.data);
+      allow update: if esAdmin() && z1Guardar(resource.data,request.resource.data);
+      match /historial/{v} {
+        allow read: if nivel('patrimonio',1);
+        allow create: if esAdmin() && z1GuardarHistoria(v,request.resource.data);
+      }
+    }
+    function z1SelloZona(d) {
+      let z=d.get('zona',null);
+      let p=d.get('pt',[]);
+      return z==null || z is map && z.size()==2 && z.cod is string
+        && z.cod.matches('^(CCB-(PSO[12]|PSS|P[1-6])|ALM-P[1-6])-(0[1-9]|[1-9][0-9])$')
+        && z.v is int && z.v>=1 && p is list && p.size()==2 && p[0] is number && p[1] is number
+        && p[0]>=0 && p[0]<=100 && p[1]>=0 && p[1]<=100;
+    }
+    function z1Inicial() {
+      return {'v':1,'escala':{'pxPorMetro':40,'confirmada':false,'medida':null},'origen':{'xPx':846,'yPx':1300},'pisosRotulo':{'S2':'PSO2','S1':'PSO1','SM':'PSS','P1':'P1','P2':'P2','P3':'P3','P4':'P4','P5':'P5','AZ':'P6'},
+        'edificios':{
+          'CCB':{'codigo':'CCB','reservados':[],'pisos':['PSO2','PSO1','PSS','P1','P2','P3','P4','P5','P6'],'zonas':{
+            '10':{'cod':'10','nombre':'','x0':50.36,'x1':67.86,'y0':91.19,'y1':97.01,'alias':[]},
+            '11':{'cod':'11','nombre':'','x0':67.86,'x1':88.63,'y0':91.19,'y1':97.01,'alias':[]},
+            '12':{'cod':'12','nombre':'','x0':88.63,'x1':97.62,'y0':91.19,'y1':97.01,'alias':[]},
+            '01':{'cod':'01','nombre':'','x0':50.36,'x1':67.86,'y0':22.76,'y1':32.99,'alias':[]},
+            '02':{'cod':'02','nombre':'','x0':67.86,'x1':88.63,'y0':22.76,'y1':32.99,'alias':[]},
+            '03':{'cod':'03','nombre':'','x0':88.63,'x1':97.62,'y0':22.76,'y1':32.99,'alias':[]},
+            '04':{'cod':'04','nombre':'','x0':50.36,'x1':67.86,'y0':32.99,'y1':62.84,'alias':[]},
+            '05':{'cod':'05','nombre':'','x0':67.86,'x1':88.63,'y0':32.99,'y1':62.84,'alias':[]},
+            '06':{'cod':'06','nombre':'','x0':88.63,'x1':97.62,'y0':32.99,'y1':62.84,'alias':[]},
+            '07':{'cod':'07','nombre':'','x0':50.36,'x1':67.86,'y0':62.84,'y1':91.19,'alias':[]},
+            '08':{'cod':'08','nombre':'','x0':67.86,'x1':88.63,'y0':62.84,'y1':91.19,'alias':[]},
+            '09':{'cod':'09','nombre':'','x0':88.63,'x1':97.62,'y0':62.84,'y1':91.19,'alias':[]}
+          }},
+          'ALM':{'codigo':'ALM','reservados':[],'pisos':['P1','P2','P3','P4','P5','P6'],'zonas':{
+            '10':{'cod':'10','nombre':'','x0':88.69,'x1':97.56,'y0':3.13,'y1':21.79,'alias':[]},
+            '01':{'cod':'01','nombre':'','x0':2.98,'x1':7.86,'y0':3.13,'y1':21.79,'alias':[]},
+            '02':{'cod':'02','nombre':'','x0':7.86,'x1':16.55,'y0':3.13,'y1':21.79,'alias':[]},
+            '03':{'cod':'03','nombre':'','x0':16.55,'x1':25.18,'y0':3.13,'y1':21.79,'alias':[]},
+            '04':{'cod':'04','nombre':'','x0':25.18,'x1':34.05,'y0':3.13,'y1':21.79,'alias':[]},
+            '05':{'cod':'05','nombre':'','x0':34.05,'x1':41.55,'y0':3.13,'y1':21.79,'alias':[]},
+            '06':{'cod':'06','nombre':'','x0':41.55,'x1':62.74,'y0':3.13,'y1':21.79,'alias':[]},
+            '07':{'cod':'07','nombre':'','x0':62.74,'x1':71.43,'y0':3.13,'y1':21.79,'alias':[]},
+            '08':{'cod':'08','nombre':'','x0':71.43,'x1':80.06,'y0':3.13,'y1':21.79,'alias':[]},
+            '09':{'cod':'09','nombre':'','x0':80.06,'x1':88.69,'y0':3.13,'y1':21.79,'alias':[]}
+          }}
+        }};
+    }
+    function configPatrimonio(id) {
+      return id in ['agrupadores','gruposBienes','cuadrantes'] || id.matches('^(agrupador-evento-|grupo-evento-|lote-).*');
+    }
+    function configInventario(id) {
+      return id in ['etiquetasSecuencia','ubicacionesV3','responsablesCR'] || id.matches('^(toma-r4-|toma-r5-).*');
+    }
+    function puConfigLectura(id) {
+      return id in ['listas','listasInactivas','requisitosProveedores']
+        || (id=='clasifIncidencias' && perfil().permisos.incidencias>0)
+        || (id in ['controlContratos','sistemasCategorias'] && perfil().permisos.mantenimiento>0)
+        || (id in ['secuenciaOrdenes','formatoOrdenes','cierreEconomico'] && perfil().permisos.compras>0)
+        || (id=='avisos' && (perfil().permisos.control>0 || perfil().permisos.mantenimiento>0 || perfil().permisos.compras>0))
+        || (id in ['agrupadores','gruposBienes'] && (perfil().permisos.patrimonio>0 || perfil().permisos.inventario>0 || perfil().permisos.mantenimiento>0))
+        || ((configPatrimonio(id) || id=='llavesRotulos') && perfil().permisos.patrimonio>0)
+        || ((configInventario(id) || id in ['cierreInventario','crPrioridad','activoAlias','formato71']) && perfil().permisos.inventario>0);
+    }
+    match /config/cierreEconomico {
+      allow create, update: if esAdmin() && request.resource.data.keys().hasOnly(['desde','u','t','_m'])
+        && ceSellado(request.resource.data) && (request.resource.data.desde==null || esFecha(request.resource.data.desde));
+    }
+    function cuDias(v) { return v is int && v>=0 && v<=3650; }
+    function cuAvisos(a,b) {
+      let campos=['polizasDias','documentosDias','proveedoresDias','garantiasDias','obligacionesDias','cuSello'];
+      let c=b.diff(a).affectedKeys();
+      return c.hasOnly(campos.concat(['contratosDias','contratosSello','_m'])) && cuDias(b.contratosDias)
+        && (b.get('contratosSello',null)==a.get('contratosSello',null) && b.contratosDias==a.get('contratosDias',null)
+          || cuSello(b.contratosSello))
+        && (!c.hasAny(campos) || cuSello(b.cuSello) && cuDias(b.get('polizasDias',60))
+          && cuDias(b.get('documentosDias',60)) && cuDias(b.get('proveedoresDias',30))
+          && cuDias(b.get('garantiasDias',30)) && cuDias(b.get('obligacionesDias',60))
+          && b.keys().toSet().hasAll(a.keys().toSet().intersection(campos.toSet())));
+    }
+    match /config/avisos {
+      allow create, update: if esAdmin() && cuAvisos(request.method=='create'?{}:resource.data,request.resource.data);
+    }
+    match /config/listas {
+      allow create, update: if signed() && puEscribeListas(perfil());
+      allow delete: if esAdmin();
     }
     match /config/{id} {
-      allow read: if activo();
-      allow write: if id!='listas' && ((configAdmin(id) && esAdmin()) || (configEscritor(id) && puedeEscribir()));
-      allow create, update: if id=='listas' && (esAdmin() || (esEncargado() && listasSoloAgrega()));
-      allow delete: if id=='listas' && esAdmin();
+      allow get: if esAdmin() || (activo() && puConfigLectura(id));
+      allow list: if esAdmin();
+      allow write: if !(id in ['listas','avisos','cierreEconomico','puPrivacidad','requisitosProveedores','zonificacion','cuadrantes']) && (configAdmin(id) && esAdmin()
+        || configPatrimonio(id) && nivel('patrimonio',3) || configInventario(id) && escritorToma());
     }
 // L1: colecciones nuevas. No interviene en las validaciones E6/N2/N3/inventario.
 function l1Activo(c,id) {
@@ -1040,18 +2210,18 @@ function l1Codigo(id,b) {
 }
 function l1Permitido(a,b,acc) {
   let cambios=b.diff(a).affectedKeys().difference(['nMov','u','op','_m'].toSet());
-  return (acc=='edicion' && puedeEscribir() && cambios.hasOnly(['descripcion','tipo','notas','espacioId','bienId','areaId','previsto'])
-    || acc=='entrega' && puedeEscribir() && a.estado=='disponible' && b.estado=='asignada' && cambios.hasOnly(['estado','titular','previsto','desde','vence']) && b.vence==null
-    || acc=='prestamo' && puedeEscribir() && a.estado=='disponible' && b.estado=='prestada' && cambios.hasOnly(['estado','titular','previsto','desde','vence'])
-    || acc=='extension' && puedeEscribir() && a.estado=='prestada' && cambios.hasOnly(['vence']) && b.vence>a.vence
-    || acc=='devolucion' && puedeEscribir() && a.estado in ['asignada','prestada'] && b.estado=='disponible' && cambios.hasOnly(['estado','titular','desde','vence'])
-    || acc=='perdida' && puedeEscribir() && a.estado in ['disponible','asignada','prestada'] && b.estado=='perdida' && b.perdidaT==request.time && cambios.hasOnly(['estado','perdidaT'])
-    || acc=='recuperacion' && puedeEscribir() && a.estado=='perdida' && b.estado=='disponible' && cambios.hasOnly(['estado','titular','desde','vence','perdidaT']) && b.perdidaT==null
-    || acc=='baja' && puedeEscribir() && a.estado!='baja' && b.estado=='baja' && cambios.hasOnly(['estado','titular','desde','vence'])
-    || acc=='cambio_cerradura' && puedeEscribir() && a.estado!='baja' && b.estado=='baja' && cambios.hasOnly(['estado','titular','desde','vence']) && getAfter(/databases/$(db)/documents/cerraduras/$(a.cerraduraId)).data.estado=='reemplazada'
-    || acc=='prueba' && (puedeEscribir() || esTecnico()) && a.estado!='baja' && cambios.hasOnly(['prueba','verificadaT']) && b.prueba.u==request.auth.uid && b.prueba.t==request.time && (b.prueba.resultado=='abre' ? b.verificadaT==request.time : b.verificadaT==a.verificadaT)
-    || acc=='verificacion' && (puedeEscribir() || esTecnico()) && a.estado!='baja' && cambios.hasOnly(['verificadaT']) && b.verificadaT==request.time
-    || acc=='etiqueta' && (puedeEscribir() || esTecnico()) && a.sinIdentificar==true && b.sinIdentificar==false && cambios.hasOnly(['codigo','base','cerraduraId','indiceId','etiqueta','sinIdentificar']));
+  return (acc=='edicion' && nivel('patrimonio',3) && cambios.hasOnly(['descripcion','tipo','notas','espacioId','bienId','areaId','previsto'])
+    || acc=='entrega' && nivel('patrimonio',3) && a.estado=='disponible' && b.estado=='asignada' && cambios.hasOnly(['estado','titular','previsto','desde','vence']) && b.vence==null
+    || acc=='prestamo' && nivel('patrimonio',3) && a.estado=='disponible' && b.estado=='prestada' && cambios.hasOnly(['estado','titular','previsto','desde','vence'])
+    || acc=='extension' && nivel('patrimonio',3) && a.estado=='prestada' && cambios.hasOnly(['vence']) && b.vence>a.vence
+    || acc=='devolucion' && nivel('patrimonio',3) && a.estado in ['asignada','prestada'] && b.estado=='disponible' && cambios.hasOnly(['estado','titular','desde','vence'])
+    || acc=='perdida' && nivel('patrimonio',3) && a.estado in ['disponible','asignada','prestada'] && b.estado=='perdida' && b.perdidaT==request.time && cambios.hasOnly(['estado','perdidaT'])
+    || acc=='recuperacion' && nivel('patrimonio',3) && a.estado=='perdida' && b.estado=='disponible' && cambios.hasOnly(['estado','titular','desde','vence','perdidaT']) && b.perdidaT==null
+    || acc=='baja' && nivel('patrimonio',3) && a.estado!='baja' && b.estado=='baja' && cambios.hasOnly(['estado','titular','desde','vence'])
+    || acc=='cambio_cerradura' && nivel('patrimonio',3) && a.estado!='baja' && b.estado=='baja' && cambios.hasOnly(['estado','titular','desde','vence']) && getAfter(/databases/$(db)/documents/cerraduras/$(a.cerraduraId)).data.estado=='reemplazada'
+    || acc=='prueba' && nivel('patrimonio',2) && a.estado!='baja' && cambios.hasOnly(['prueba','verificadaT']) && b.prueba.u==request.auth.uid && b.prueba.t==request.time && (b.prueba.resultado=='abre' ? b.verificadaT==request.time : b.verificadaT==a.verificadaT)
+    || acc=='verificacion' && nivel('patrimonio',2) && a.estado!='baja' && cambios.hasOnly(['verificadaT']) && b.verificadaT==request.time
+    || acc=='etiqueta' && nivel('patrimonio',2) && a.sinIdentificar==true && b.sinIdentificar==false && cambios.hasOnly(['codigo','base','cerraduraId','indiceId','etiqueta','sinIdentificar']));
 }
 function l1CamposCambio(b,acc) {
   return (b.estado!='disponible' || b.titular==null && b.desde==null && b.vence==null)
@@ -1073,7 +2243,7 @@ function l1Guardar(id,a,b,nuevo) {
   return (nuevo ? l1Datos(b) : b.u==request.auth.uid && b._m==request.time && txt(b.op,1,100)) && l1Referencias(a,b,nuevo)
     && m.keys().hasOnly(['accion','detalle','prev','despues','u','t','op','llaveId','_m']) && m.llaveId==id && m.u==request.auth.uid && m.t==request.time && m.op==b.op && txt(m.detalle,1,1000)
     && l1Fidelidad(a,b,m,nuevo)
-    && (nuevo ? puedeEscribir() && b.nMov==1 && b.creado==request.time && m.prev=={} && m.accion in ['alta','importacion','cambio_cerradura'] && l1Codigo(id,b)
+    && (nuevo ? nivel('patrimonio',3) && b.nMov==1 && b.creado==request.time && m.prev=={} && m.accion in ['alta','importacion','cambio_cerradura'] && l1Codigo(id,b)
       : b.nMov is int && b.nMov==a.nMov+1 && b.creado==a.creado && l1Permitido(a,b,m.accion) && l1CamposCambio(b,m.accion) && (b.codigo==a.codigo && b.base==a.base && b.cerraduraId==a.cerraduraId || l1Codigo(id,b)));
 }
 function l1Alta(id,b) {
@@ -1089,16 +2259,16 @@ function l1Alta(id,b) {
     && m.keys().hasOnly(['accion','detalle','prev','despues','u','t','op','llaveId','_m']) && m.llaveId==id && m.u==request.auth.uid && m.t==request.time && m.op==b.op && txt(m.detalle,1,1000)
     && m.despues.keys().toSet()==campos && d.changedKeys().size()==0 && d.addedKeys().size()==0
     && m.prev=={}
-    && puedeEscribir() && b.nMov==1 && b.creado==request.time && m.prev=={} && m.accion in ['alta','importacion','cambio_cerradura'] && l1Codigo(id,b);
+    && nivel('patrimonio',3) && b.nMov==1 && b.creado==request.time && m.accion in ['alta','importacion','cambio_cerradura'] && l1Codigo(id,b);
 }
 match /llaves/{id} {
-  allow read: if activo();
+  allow read: if nivel('patrimonio',1);
   allow create: if l1Alta(id,request.resource.data);
   allow update: if l1Guardar(id,resource.data,request.resource.data,false);
   allow delete: if false;
   match /movimientos/{mid} {
-    allow read: if activo();
-    allow create: if (puedeEscribir() || esTecnico())
+    allow read: if nivel('patrimonio',1);
+    allow create: if nivel('patrimonio',2)
       && mid=='MOV-'+string(getAfter(/databases/$(db)/documents/llaves/$(id)).data.nMov)
       && getAfter(/databases/$(db)/documents/llaves/$(id)).data._m==request.time
       && request.resource.data.t==request.time && request.resource.data.u==request.auth.uid
@@ -1120,7 +2290,7 @@ function l1Cerradura(id,a,b,nuevo) {
       && b.motivoCambio in ['Pérdida de llave','Salida de personal / seguridad','Daño o desgaste','Rotación preventiva','Otro'] && txt(b.detalleCambio,1,500)
       && getAfter(/databases/$(db)/documents/cerraduras/$(b.reemplazadaPor)).data.estado=='activa'
       && getAfter(/databases/$(db)/documents/cerraduras/$(b.reemplazadaPor)).data.base==b.base)
-    && (puedeEscribir() || esTecnico() && get(/databases/$(db)/documents/llaves/$(b.ancla)).data.sinIdentificar==true && k.sinIdentificar==false
+    && (nivel('patrimonio',3) || nivel('patrimonio',2) && get(/databases/$(db)/documents/llaves/$(b.ancla)).data.sinIdentificar==true && k.sinIdentificar==false
       && b.estado=='activa' && (nuevo ? id==k.base && b.espacioId==k.espacioId && b.bienId==k.bienId && b.detalleCambio=='' : id==k.cerraduraId && b.diff(a).affectedKeys().hasOnly(['codigos','ancla','u','op','_m'])));
 }
 function l1Indice(id,a,b,nuevo) {
@@ -1130,25 +2300,241 @@ function l1Indice(id,a,b,nuevo) {
     && b.base==k.base && b.cerraduraId==k.cerraduraId && b.u==request.auth.uid && b._m==request.time && b.op==k.op && k._m==request.time
     && b.codigos is map && b.codigos.size()<=50 && b.codigos.get(k.codigo,'')==b.ancla
     && (nuevo || a.base==b.base && a.cerraduraId==b.cerraduraId && b.codigos.diff(a.codigos).changedKeys().size()==0 && b.codigos.diff(a.codigos).removedKeys().size()==0)
-    && (puedeEscribir() || esTecnico() && get(/databases/$(db)/documents/llaves/$(b.ancla)).data.sinIdentificar==true && k.sinIdentificar==false
+    && (nivel('patrimonio',3) || nivel('patrimonio',2) && get(/databases/$(db)/documents/llaves/$(b.ancla)).data.sinIdentificar==true && k.sinIdentificar==false
       && (nuevo ? b.codigos.keys().hasOnly([k.codigo]) : b.codigos.diff(a.codigos).addedKeys().hasOnly([k.codigo])));
 }
 match /cerraduras/{id} {
-  allow read: if activo();
+  allow read: if nivel('patrimonio',1);
   allow create: if (request.resource.data.get('clase','')=='indice_llaves' ? l1Indice(id,{},request.resource.data,true) : l1Cerradura(id,{},request.resource.data,true));
   allow update: if (request.resource.data.get('clase','')=='indice_llaves' ? l1Indice(id,resource.data,request.resource.data,false) : l1Cerradura(id,resource.data,request.resource.data,false));
   allow delete: if false;
 }
 
+// C1 · Consumibles (paso 6, 9-dic). Como la logística de openMAINT: documentos de movimiento con líneas.
+// Una existencia solo cambia junto con un documento nuevo (o un conteo que se aprueba en la misma escritura)
+// que declara ese mismo cambio en «efectos»; nunca queda negativa. Nada se borra.
+function c1Sello(d) { return d.u == request.auth.uid && d.t == request.time && d._m == request.time; }
+function c1Entero(v, min) { return v is int && v >= min && v <= 100000; }
+function MC(id) { return /databases/$(db)/documents/movConsumibles/$(id); }
+function SECC() { return /databases/$(db)/documents/secConsumibles/actual; }
+function DEP(id) { return /databases/$(db)/documents/depositos/$(id); }
+function c1Articulo(id, d) {
+ return id.matches('^CS-[0-9]+$') && d.keys().hasOnly(['nombre','categoria','presentacion','minimos','activo','u','t','_m'])
+  && txt(d.nombre,1,120) && d.categoria in ['limpieza','oficina','cafeteria','otros'] && txt(d.presentacion,1,80)
+  && d.minimos is map && d.minimos.size() <= 50 && d.activo is bool && c1Sello(d);
+}
+function c1Deposito(id, d) {
+ return id.matches('^DP-[0-9]+$') && d.keys().hasOnly(['nombre','espacioId','responsableId','activo','ultimoConteo','u','t','_m'])
+  && txt(d.nombre,1,120) && d.espacioId is string && d.responsableId is string && d.activo is bool
+  && (d.ultimoConteo == null || esFecha(d.ultimoConteo)) && c1Sello(d);
+}
+function puVinculosC1(permisos,d) {
+ return (permisos.mantenimiento>0 || d.get('mantenimientoId',null)==null)
+   && (permisos.incidencias>0 || d.get('fallaId',null)==null)
+   && (permisos.compras>0 || d.get('ocId',null)==null);
+}
+function c1Movimiento(id, d, p) {
+ let sec = getAfter(SECC()).data;
+ let tipo=d.tipo; let permisos=p.permisos;
+ return d.keys().hasOnly(['tipo','depositoId','depositoDestinoId','fecha','lineas','areaId','personaId','mantenimientoId','fallaId','ocId','proveedorId','motivo','observacion','efectos','vale','estado','inicial','u','t','_m'])
+  && id == 'MC-' + string(sec.n)
+  && tipo in ['entrada','entrega','devolucion','baja','transferencia','ajuste','conteo']
+  && p.activo && (tipo in ['baja','ajuste'] ? p.grupoId=='administrador' : permisos.consumibles==3) && puVinculosC1(permisos,d)
+  && d.depositoId is string && documentoActivo(DEP(d.depositoId))
+  && esFecha(d.fecha) && d.fecha <= hoyLima()
+  && txt(d.motivo,0,500) && txt(d.observacion,0,300) && d.lineas is list && d.efectos is list && c1Sello(d)
+  && (tipo == 'conteo'
+      ? (d.estado == 'enviado' && d.efectos.size() == 0 && d.lineas.size() >= 1 && d.lineas.size() <= 60 && d.inicial is bool && d.vale == null)
+      : (d.estado == 'registrado' && d.lineas.size() >= 1 && d.lineas.size() <= 20 && d.efectos.size() >= 1 && d.efectos.size() <= 40 && !('inicial' in d)))
+  && (tipo == 'entrega' ? (d.areaId is string && d.personaId is string && d.vale == sec.nVales) : d.vale == null)
+  && (tipo != 'transferencia' || (d.depositoDestinoId is string && d.depositoDestinoId != d.depositoId && documentoActivo(DEP(d.depositoDestinoId))))
+  && (!(tipo in ['devolucion','baja','ajuste']) || d.motivo.size() > 0)
+  && (tipo != 'devolucion' || d.proveedorId is string);
+}
+function c1Resolucion(a, b) {
+ let cambios = b.diff(a).affectedKeys();
+ return esAdmin() && a.tipo == 'conteo' && a.estado == 'enviado' && b._m == request.time
+  && ((b.estado == 'aprobado' && cambios.hasOnly(['estado','efectos','aprobado','_m']) && b.aprobado.keys().hasOnly(['motivo','u','t'])
+       && txt(b.aprobado.motivo,0,500) && b.aprobado.u == request.auth.uid && b.aprobado.t == request.time && b.efectos is list && b.efectos.size() <= 20)
+   || (b.estado == 'rechazado' && cambios.hasOnly(['estado','rechazo','_m']) && b.rechazo.keys().hasOnly(['motivo','u','t'])
+       && txt(b.rechazo.motivo,1,500) && b.rechazo.u == request.auth.uid && b.rechazo.t == request.time));
+}
+function c1Secuencia(a, b) {
+ return b.keys().hasOnly(['n','nVales','u','t','_m']) && b.n == a.n + 1 && c1Sello(b)
+  && !exists(MC('MC-' + string(b.n))) && existsAfter(MC('MC-' + string(b.n)))
+  && b.nVales == a.nVales + (getAfter(MC('MC-' + string(b.n))).data.tipo == 'entrega' ? 1 : 0);
+}
+function c1DocumentoDelCambio(doc) {
+ return (!exists(MC(doc)) && existsAfter(MC(doc)))
+  || (exists(MC(doc)) && get(MC(doc)).data.estado == 'enviado' && getAfter(MC(doc)).data.estado == 'aprobado');
+}
+function c1Existencia(eid, a, b) {
+ return b.keys().hasOnly(['depositoId','consumibleId','cantidad','docId','u','t','_m'])
+  && b.depositoId is string && b.consumibleId is string && eid == b.depositoId + '_' + b.consumibleId
+  && (a.size() == 0 || (a.depositoId == b.depositoId && a.consumibleId == b.consumibleId && a.docId != b.docId))
+  && c1Entero(b.cantidad, 0) && b.docId is string && c1Sello(b) && c1DocumentoDelCambio(b.docId)
+  && {'e': eid, 'd': b.cantidad - (a.size() == 0 ? 0 : a.cantidad)} in getAfter(MC(b.docId)).data.efectos;
+}
+match /consumibles/{id} { allow read: if nivel('consumibles',1); allow create, update: if esAdmin() && c1Articulo(id, request.resource.data); allow delete: if false; }
+match /depositos/{id} { allow read: if nivel('consumibles',1); allow create, update: if esAdmin() && c1Deposito(id, request.resource.data); allow delete: if false; }
+match /movConsumibles/{id} {
+ allow read: if nivel('consumibles',1);
+ allow create: if signed() && c1Movimiento(id, request.resource.data, perfil());
+ allow update: if c1Resolucion(resource.data, request.resource.data);
+ allow delete: if false;
+}
+match /existencias/{eid} {
+ allow read: if nivel('consumibles',1);
+ allow create: if nivel('consumibles',3) && c1Existencia(eid, {}, request.resource.data);
+ allow update: if nivel('consumibles',3) && c1Existencia(eid, resource.data, request.resource.data);
+ allow delete: if false;
+}
+match /secConsumibles/{id} {
+ allow read: if nivel('consumibles',1);
+ allow create: if nivel('consumibles',3) && id == 'actual' && c1Secuencia({'n': 0, 'nVales': 0}, request.resource.data);
+ allow update: if nivel('consumibles',3) && id == 'actual' && c1Secuencia(resource.data, request.resource.data);
+ allow delete: if false;
+}
+// E2 · Movimientos de bienes. La autorización y el acta se agregan una sola vez.
+function MB(id) { return /databases/$(db)/documents/movBienes/$(id); }
+function SECM() { return /databases/$(db)/documents/secMovBienes/actual; }
+function e2Punto(b) { return {'espacioId':b.get('espacioId',null),'areaId':b.get('areaId',null),'custodioId':b.get('custodioId',null)}; }
+// El mapa permite consultar una sola entrada por ficha. La igualdad valida que
+// cada bien aparezca una sola vez y que mapa y líneas tengan el mismo contenido.
+function e2Linea(l,tipo,P) {
+ let obs=l.get('obs','');
+ return l is map && l.keys().hasOnly(['bienId','desde','hacia','estadoRetorno','obs']) && l.bienId is string && l.desde is map && l.hacia is map && P[l.bienId]==l
+  && (tipo!='retorno' || l.estadoRetorno in ['conforme','observacion'] && obs is string && obs.size()<=500 && obs.size()>=(l.estadoRetorno=='observacion'?1:0));
+}
+function e2Lineas(L,tipo,P) {
+ return L is list && L.size()>=1 && L.size()<=4 && L.toSet().size()==L.size() && P is map && P.size()==L.size()
+  && (L.size()<=0 || e2Linea(L[0],tipo,P))
+  && (L.size()<=1 || e2Linea(L[1],tipo,P))
+  && (L.size()<=2 || e2Linea(L[2],tipo,P))
+  && (L.size()<=3 || e2Linea(L[3],tipo,P))
+;
+}
+function e2Guia(g) {
+ return g is map && g.size()==2
+  && txt(g.serie,1,30) && txt(g.numero,1,40);
+}
+function e2Movimiento(id,d,p) {
+ let tipo=d.tipo;
+ let salida=tipo=='retorno'?get(MB(d.salidaId)).data:{};
+ return p.activo && p.permisos.patrimonio==3 && id=='MB-'+string(getAfter(SECM()).data.n)
+  && d.keys().hasOnly(['tipo','fecha','motivo','lineas','porBien','incidenciaId','estado','u','t','_m','destinoTexto','proveedorId','llevaId','vence','salidaId','guiaRemision'])
+  && tipo in ['traslado','responsable','sinuso','salida','retorno'] && esFecha(d.fecha) && d.fecha<=hoyLima() && txt(d.motivo,1,500) && c1Sello(d)
+  && e2Lineas(d.lineas,tipo,d.porBien)
+  && (!('guiaRemision' in d) || tipo=='salida' && e2Guia(d.guiaRemision))
+  && (d.get('incidenciaId',null)==null || d.incidenciaId is string && p.permisos.incidencias>0 && exists(/databases/$(db)/documents/fallas/$(d.incidenciaId)))
+  && (tipo=='salida' ? d.estado=='por_autorizar' && esFecha(d.vence) && d.vence>=d.fecha && d.llevaId is string && l1Activo('personas',d.llevaId)
+       && (txt(d.get('destinoTexto',''),1,300) || d.get('proveedorId',null) is string && l1Activo('proveedores',d.proveedorId))
+    : d.estado=='registrado')
+  && (tipo!='retorno' || d.salidaId is string && salida.tipo=='salida' && salida.estado=='autorizada' && d.fecha>=salida.fecha);
+}
+function e2Secuencia(a,b) { return b.keys().hasOnly(['n','u','t','_m']) && b.n is int && b.n==a.n+1 && c1Sello(b) && !exists(MB('MB-'+string(b.n))) && existsAfter(MB('MB-'+string(b.n))); }
+function e2Resolucion(a,b) {
+ return esAdmin() && a.tipo=='salida' && a.estado=='por_autorizar' && !('autorizacion' in a)
+  && b.diff(a).affectedKeys().hasOnly(['estado','autorizacion','_m']) && b._m==request.time
+  && b.estado in ['autorizada','no_autorizada'] && b.autorizacion.keys().hasOnly(['decision','motivo','u','t'])
+  && b.autorizacion.decision==b.estado && b.autorizacion.u==request.auth.uid && b.autorizacion.t==request.time
+  && txt(b.autorizacion.get('motivo',''),b.estado=='no_autorizada'?1:0,500);
+}
+function e2Acta(a,b) { return nivel('patrimonio',3) && a.tipo in ['traslado','responsable','sinuso'] && !('acta' in a) && b.diff(a).affectedKeys().hasOnly(['acta','_m']) && b._m==request.time && b.acta.keys().hasOnly(['ref','u','t']) && txt(b.acta.ref,1,500) && admDocValido(b.acta.ref) && b.acta.u==request.auth.uid && b.acta.t==request.time; }
+function e2Contiene(P,id,a,b) { return id in P && P[id].desde==e2Punto(a) && P[id].hacia==e2Punto(b); }
+function e2Referencia(id,a,b) {
+ let mid=b.movId;
+ let m=getAfter(MB(mid)).data;
+ let tipo=m.tipo;
+ let nuevo=!exists(MB(mid));
+ let fuera=a.get('fuera',null);
+ return m._m==request.time && e2Contiene(m.porBien,id,a,b)
+  && (nuevo ? mid!=a.get('movId',null) && m.u==request.auth.uid && m.t==request.time
+       && (tipo=='retorno' ? fuera!=null && fuera.salidaId==m.salidaId && b.get('fuera',null)==null && e2Punto(a)==e2Punto(b)
+          : a.get('etapa','')!='baja' && fuera==null && b.get('fuera',null)==null
+            && (tipo=='salida' ? e2Punto(a)==e2Punto(b) : e2Catalogos(a,b,tipo)))
+     : esAdmin() && tipo=='salida' && get(MB(mid)).data.estado=='por_autorizar' && m.estado=='autorizada' && m.autorizacion.u==request.auth.uid && m.autorizacion.t==request.time
+       && a.get('etapa','')!='baja' && fuera==null && a.salidaPendienteId==mid && e2Punto(a)==e2Punto(b) && b.fuera=={'salidaId':mid,'vence':m.vence})
+  && b.get('sinUso',false)==(tipo=='sinuso');
+}
+function e2Ambiente(id,tipo) {
+ let e=get(/databases/$(db)/documents/espacios/$(id)).data;
+ return e.get('_del',false)==false && e.get('activo',true)!=false && e.get('activa',true)!=false && e.nivel=='ambiente'
+  && (tipo!='sinuso' || e.get('tipoAmbiente','').lower().matches('.*almac[eé]n.*'));
+}
+function e2Catalogos(a,b,tipo) {
+ let area=b.get('areaId',null);
+ let custodio=b.get('custodioId',null);
+ return (tipo=='responsable'
+    ? b.get('espacioId',null)==a.get('espacioId',null) && custodio!=a.get('custodioId',null)
+    : b.espacioId is string && e2Ambiente(b.espacioId,tipo))
+  && (area==a.get('areaId',null) || area!=null && l1Activo('areas',area))
+  && (custodio==a.get('custodioId',null) || custodio!=null && l1Activo('personas',custodio));
+}
+// Excepción precisa de catálogo: solo Admin y solo al destino de la unión de la persona anterior.
+function e2Union(a,b,cambios) {
+ return cambios.hasOnly(['custodioId','_m'])
+  && a.get('custodioId',null) is string && b.get('custodioId',null) is string && esAdmin()
+  && getAfter(/databases/$(db)/documents/personas/$(a.custodioId)).data.get('unidaCon',null)==b.custodioId
+  && l1Activo('personas',b.custodioId);
+}
+function e2Reserva(id,a,b) {
+ let sid=a.get('salidaPendienteId',null)==null ? b.get('salidaPendienteId','') : a.salidaPendienteId;
+ let m=getAfter(MB(sid)).data;
+ let fuera=b.get('fuera',null);
+ return m.tipo=='salida' && m._m==request.time && e2Punto(a)==e2Punto(b) && id in m.porBien
+  && (a.get('salidaPendienteId',null)==null
+     ? e2Contiene(m.porBien,id,a,b) && !exists(MB(sid)) && m.estado=='por_autorizar' && m.u==request.auth.uid && a.get('fuera',null)==null && a.get('etapa','')!='baja'
+        && b.salidaPendienteId==sid && b.diff(a).affectedKeys().hasOnly(['salidaPendienteId','hist','_m'])
+     : esAdmin() && get(MB(sid)).data.estado=='por_autorizar' && b.get('salidaPendienteId',null)==null
+        && (m.estado=='no_autorizada' ? b.diff(a).affectedKeys().hasOnly(['salidaPendienteId','_m'])
+           : m.estado=='autorizada' && m.autorizacion.u==request.auth.uid && m.autorizacion.t==request.time && b.movId==sid
+             && a.get('etapa','')!='baja' && a.get('fuera',null)==null && fuera=={'salidaId':sid,'vence':m.vence} && b.get('sinUso',false)==false));
+}
+function e2Bien(id,a,b,cambia) {
+ return (!(b.get('etapa','') in ['requerimiento','aprobado','recibido','rechazado']) || a.get('etapa','en_uso') in ['requerimiento','aprobado','recibido','rechazado'])
+  && (!(b.get('etapa','') in ['baja','baja_solicitada']) || a.get('fuera',null)==null && a.get('salidaPendienteId',null)==null)
+  && (!cambia.hasAny(['espacioId','areaId','custodioId','fuera','sinUso','movId','salidaPendienteId'])
+   || (a.get('etapa','') in ['requerimiento','aprobado','recibido','rechazado'] && b.etapa=='en_uso' && !cambia.hasAny(['fuera','sinUso','movId','salidaPendienteId']))
+   || e2Union(a,b,cambia) || e2MovimientoDeFicha(id,a,b));
+}
+function e2MovimientoDeFicha(id,a,b) {
+ let antes=a.get('salidaPendienteId',null);
+ let despues=b.get('salidaPendienteId',null);
+ return antes!=despues ? e2Reserva(id,a,b)
+  : antes==null && b.get('movId',null) is string && e2Referencia(id,a,b);
+}
+match /movBienes/{id} {
+ allow read: if nivel('patrimonio',1);
+ allow create: if signed() && e2Movimiento(id,request.resource.data,perfil());
+ allow update: if e2Resolucion(resource.data,request.resource.data) || e2Acta(resource.data,request.resource.data);
+ allow delete: if false;
+}
+match /secMovBienes/{id} {
+ allow read: if nivel('patrimonio',1);
+ allow create: if nivel('patrimonio',3) && id=='actual' && e2Secuencia({'n':0},request.resource.data);
+ allow update: if nivel('patrimonio',3) && id=='actual' && e2Secuencia(resource.data,request.resource.data);
+ allow delete: if false;
+}
+
     // INICIO EXCEPCIÓN EXCLUSIVA DE PRUEBAS (E6-F6.2).
     // Generado desde firestore.rules. No pegar en producción.
-    // El token debe pertenecer al proyecto nuevo; usuarios nunca se importa ni se borra.
+    // El token debe pertenecer al proyecto nuevo. La gestión PU conserva sus guardas.
     function adminPruebas() {
       return admin() && request.auth.token.aud == 'control-bienes-pruebas';
     }
-    match /{col}/{rest=**} {
-      allow read, write: if col != 'usuarios' && adminPruebas();
+    match /{col}/{id} {
+      allow read, write: if !(col in ['usuarios','usuariosPublicos','usuariosPrivados','grupos','personas','proveedores','personasPrivadas','proveedoresContacto','proveedoresCuentas'])
+        && !(col=='config' && id=='puPrivacidad') && adminPruebas();
     }
+    match /{col}/{id}/{sub}/{doc=**} {
+      allow read, write: if !(col in ['usuarios','usuariosPublicos','usuariosPrivados','grupos','personasPrivadas','proveedoresContacto','proveedoresCuentas'])
+        && adminPruebas();
+    }
+    // Restauración de respaldos anteriores a PU. La marca debe quedar revocada
+    // hasta que el Administrador vuelva a copiar, verificar y retirar los campos.
+    match /personas/{id} { allow create, update: if adminPruebas() && !puCatalogosSaneados(); }
+    match /proveedores/{id} { allow create, update: if adminPruebas() && !puCatalogosSaneados(); }
     // Consultas de grupo para encontrar también descendientes sin documento padre.
     match /{ruta=**}/conteos/{id} { allow list: if adminPruebas(); }
     match /{ruta=**}/actasCR/{id} { allow list: if adminPruebas(); }
@@ -1157,6 +2543,10 @@ match /cerraduras/{id} {
     match /{ruta=**}/eventos/{id} { allow list: if adminPruebas(); }
     match /{ruta=**}/evidencias/{id} { allow list: if adminPruebas(); }
     match /{ruta=**}/movimientos/{id} { allow list: if adminPruebas(); }
+    match /{ruta=**}/sustentos/{id} { allow list: if adminPruebas(); }
+    match /{ruta=**}/periodos/{id} { allow list: if adminPruebas(); }
+    match /{ruta=**}/adendas/{id} { allow list: if adminPruebas(); }
+    match /{ruta=**}/documentos/{id} { allow list: if adminPruebas(); }
     // FIN EXCEPCIÓN EXCLUSIVA DE PRUEBAS.
   }
 }
