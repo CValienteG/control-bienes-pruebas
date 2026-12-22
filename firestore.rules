@@ -768,7 +768,6 @@ function n5CierreOS(id,c) {
 
 // CE · Las escrituras especializadas conservan las transiciones de la orden.
 function ceTexto(s,n) { return txt(s,1,n) && s.matches('(?s).*[^\\s].*'); }
-function ceAdmDoc(s) { return s==null || s is string && s.matches('^ADM-DOC-[0-9]{5}$'); }
 function ceMes(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])$'); }
 function ceValor(v) { return v is number && v>=0 && v<=90071992547409; }
 function ceCent(v) { return int(v*100+0.5); }
