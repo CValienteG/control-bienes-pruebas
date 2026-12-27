@@ -167,25 +167,25 @@ function objetivoValido(d) {
     && (ue == null || (ue is string && documentoActivo(rutaDoc('espacios',ue))))
     && (ut != null || datosAntes(rutaDoc('espacios',ue)).nivel == 'ambiente');
 }function evaluacionForma(d) {
-  let e = d.evaluacion; let costo = numero(d,'costoEstimado');
+  let e = d.evaluacion; let costo = d.get('costoEstimado',0);
   return e is map
-    && claves(e,'diagnostico,procede,ejecutor,proveedorId,cobertura,contratoId,garantia,notaGarantia,autorizacionRequerida,motivos,u,t,especialidad,subcategoria,reevaluada'.split(','))
+    && e.keys().hasOnly('diagnostico,procede,ejecutor,proveedorId,cobertura,contratoId,garantia,notaGarantia,autorizacionRequerida,motivos,u,t,especialidad,subcategoria,reevaluada'.split(','))
     && txt(e.diagnostico, 1, 1000) && e.procede is bool
     && e.ejecutor in ['interno', 'proveedor'] && e.cobertura in ['contrato', 'fuera_contrato', 'sin_contrato']
-    && (e.cobertura != 'contrato' || valor(e,'contratoId') is string)
-    && e.garantia in ['vigente', 'no_aplica'] && textoOpcional(valor(e,'notaGarantia'), 0, 500)
-    && e.autorizacionRequerida is bool && marca(e,'reevaluada') is bool && e.motivos is list
+    && (e.cobertura != 'contrato' || e.get('contratoId',null) is string)
+    && e.garantia in ['vigente', 'no_aplica'] && textoOpcional(e.get('notaGarantia',null), 0, 500)
+    && e.autorizacionRequerida is bool && e.get('reevaluada',false) is bool && e.motivos is list
     && e.motivos.hasOnly('gasto,impacto,fuera_alcance,seguridad,infraestructura,patrimonial,contractual'.split(','))
     && (!e.autorizacionRequerida || e.motivos.size() > 0)
-    && textoOpcional(valor(e,'especialidad'), 1, 80)
-    && textoOpcional(valor(e,'subcategoria'), 1, 80)
+    && textoOpcional(e.get('especialidad',null), 1, 80)
+    && textoOpcional(e.get('subcategoria',null), 1, 80)
     && costoValido(costo)
     // autorización forzada
     && (!((e.ejecutor == 'proveedor' && e.cobertura != 'contrato') || (e.ejecutor == 'interno' && costo > 0))
         || (e.autorizacionRequerida && e.motivos.hasAny(['gasto'])))
     && e.u is string && e.t is timestamp
     // Crítica exige medidas inmediatas registradas
-    && (d.prioridad != 'critica' || (valor(d,'medidasInmediatas') != null && esFecha(texto(d,'plazo'))));
+    && (d.prioridad != 'critica' || (d.get('medidasInmediatas',null) != null && esFecha(d.get('plazo',''))));
 }function evaluacionValida(d) { return evaluacionForma(d) && selloSolicitud(d.evaluacion); }
 function preparadaValida(p) {
   return p is map && claves(p,'fechaProg,descripcion,ejecutor,proveedorId,personaId,tecnico,costoEstimado,u,t'.split(','))
@@ -235,13 +235,13 @@ function hoyLimaDesde(instante) {
 function hoyLima() { return hoyLimaDesde(request.time); }
 function contratoVigentePara(e) {
  let c=datosAntes(ceCT(e.contratoId));
- let hoy=hoyLima();
- return c is map && marca(c,'_del')==false && c.get('activo',true)!=false
-  && c.proveedorId==e.proveedorId && esFecha(c.vigenciaDesde) && esFecha(c.vigenciaHasta)
-  && c.vigenciaDesde<=hoy && c.vigenciaHasta>=hoy;
+ let hoy=hoyLima(); let desde=c.vigenciaDesde; let hasta=c.vigenciaHasta;
+ return c is map && c.get('_del',false)==false && c.get('activo',true)!=false
+  && c.proveedorId==e.proveedorId && esFecha(desde) && esFecha(hasta)
+  && desde<=hoy && hasta>=hoy;
 }
 function contratoCoherente(e) {
- let proveedor=valor(e,'proveedorId');
+ let proveedor=e.get('proveedorId',null);
  return (proveedor==null || documentoActivo(rutaDoc('proveedores',proveedor)))
   && (e.ejecutor!='proveedor' || proveedor is string)
   && (e.cobertura!='contrato' || contratoVigentePara(e));
@@ -257,8 +257,9 @@ function igual(a,b,e,c,cambios) {
 }
 function camposFieles(a,b,e,cambios) {
  let acc=e.accion;
- return acc=='referencia' ? igual(a,b,e,'clasif',cambios)
- : acc=='emision_ot_urgente' ? (igual(a,b,e,'mantenimientoIds',cambios) && igual(a,b,e,'mantenimientoId',cambios) && igual(a,b,e,'urgencia',cambios))
+ return acc=='emision_ot_urgente' ? (igual(a,b,e,'mantenimientoIds',cambios) && igual(a,b,e,'mantenimientoId',cambios) && igual(a,b,e,'urgencia',cambios))
+ : acc in ['evaluacion','reevaluacion'] ? (igual(a,b,e,'evaluacion',cambios) && igual(a,b,e,'prioridad',cambios) && igual(a,b,e,'responsableId',cambios) && igual(a,b,e,'costoEstimado',cambios) && igual(a,b,e,'areaGastoId',cambios) && igual(a,b,e,'respuestaHasta',cambios))
+ : acc=='referencia' ? igual(a,b,e,'clasif',cambios)
  : acc=='area_solicitante' ? igual(a,b,e,'areaSolicitanteId',cambios)
  : acc=='autorizacion' ? igual(a,b,e,'autorizacion',cambios)
  : acc=='verificacion' ? igual(a,b,e,'verificacion',cambios)
@@ -269,7 +270,6 @@ function camposFieles(a,b,e,cambios) {
  : acc=='primera_respuesta' ? (igual(a,b,e,'primeraRespuesta',cambios))
  : acc=='medidas_inmediatas' ? (igual(a,b,e,'medidasInmediatas',cambios))
  : acc=='evidencia' ? (igual(a,b,e,'nEvidencias',cambios))
- : acc in ['evaluacion','reevaluacion'] ? (igual(a,b,e,'evaluacion',cambios) && igual(a,b,e,'prioridad',cambios) && igual(a,b,e,'responsableId',cambios) && igual(a,b,e,'costoEstimado',cambios) && igual(a,b,e,'areaGastoId',cambios) && igual(a,b,e,'respuestaHasta',cambios))
  : acc=='preparacion' ? (igual(a,b,e,'intervencionPreparada',cambios))
  : acc in ['emision_ot','ot_adicional'] ? (igual(a,b,e,'mantenimientoIds',cambios) && igual(a,b,e,'mantenimientoId',cambios))
  : acc=='os' ? (igual(a,b,e,'osIds',cambios))
@@ -284,8 +284,8 @@ function camposFieles(a,b,e,cambios) {
  : acc=='seleccion' ? igual(a,b,e,'seleccion',cambios)
  : acc=='comunicacion' ? igual(a,b,e,'nComunicaciones',cambios) : false;
 }
-function fidelidad(fid,a,b,e,cambios) {
- let ea=etapa(a); let claves=ea==b.etapa?cambios:cambios.union(['etapa'].toSet());
+function fidelidad(fid,a,b,e,cambios,ea) {
+ let claves=ea==b.etapa?cambios:cambios.union(['etapa'].toSet());
  return e.accion=='anulacion_evidencia'
  ? (e.prev=={'anulada':false} && e.despues=={'anulada':true,'motivoAnulacion':datosDespues(EVI(fid,e.evidenciaId)).motivoAnulacion})
  : (e.get('prev',{}).keys().toSet()==claves && e.get('despues',{}).keys().toSet()==claves
@@ -297,14 +297,16 @@ function fidelidad(fid,a,b,e,cambios) {
 
 // ---------- Tabla acción → etapas → campos → rol (observación 2) ----------
 // k = claves modificadas, sin contadores, metadatos ni la etapa (la etapa se controla aparte)
-function k(a, b) { return cambiosDe(b,a).difference('nEventos,_m,etapa,inicioCicloT,verificacionNoConformeT,esperaAcumuladaMs,esperaAcumuladaParcial'.split(',').toSet()); }
-function adicionOTValida(fid,a,b,e,cambios) { let anterioresOT=listaOT(a,fid); return ('mantenimientoIds' in cambios) && cambios.hasOnly(['mantenimientoIds', 'mantenimientoId'])
-          && b.mantenimientoIds.size() == anterioresOT.size() + 1 && b.mantenimientoIds.size() <= 50
-          && (anterioresOT.size()==0 || b.mantenimientoIds[0:anterioresOT.size()] == anterioresOT)   // orden intacto
-          && sinDuplicados(b.mantenimientoIds)
-          && e.refId == b.mantenimientoIds[b.mantenimientoIds.size() - 1]
-          && !exists(OT(e.refId)) && datosDespues(OT(e.refId)).fallaId == fid
-          && (b.mantenimientoId==b.mantenimientoIds[0] && (valor(a,'mantenimientoId')==null || b.mantenimientoId==a.mantenimientoId)); }
+function k(cambios) { return cambios.difference('nEventos,_m,etapa,inicioCicloT,verificacionNoConformeT,esperaAcumuladaMs,esperaAcumuladaParcial'.split(',').toSet()); }
+function adicionOTValida(fid,a,b,e,cambios) {
+ let prev=listaOT(a,fid); let ids=b.mantenimientoIds;
+ let n=ids.size(); let anterior=prev.size(); let ruta=OT(e.refId);
+ return 'mantenimientoIds' in cambios && cambios.hasOnly(e.accion=='ot_adicional'
+    ? ['mantenimientoIds','mantenimientoId'] : ['mantenimientoIds','mantenimientoId','urgencia'])
+  && n==anterior+1 && n<=50 && (anterior==0 || ids[0:anterior]==prev) && sinDuplicados(ids)
+  && e.refId==ids[n-1] && !exists(ruta) && datosDespues(ruta).fallaId==fid
+  && b.mantenimientoId==ids[0] && (a.get('mantenimientoId',null)==null || b.mantenimientoId==a.mantenimientoId);
+}
 function camposEvaluados(b,cambios) {
   return 'evaluacion' in cambios
     && cambios.hasOnly('evaluacion,prioridad,responsableId,costoEstimado,areaGastoId,respuestaHasta'.split(','))
@@ -312,12 +314,19 @@ function camposEvaluados(b,cambios) {
     && cadenaOpcional(valor(b,'responsableId')) && cadenaOpcional(valor(b,'areaGastoId'))
     && fechaOpcional(valor(b,'respuestaHasta'));
 }
-function accionValida(fid, a, b, e, cambios, p) {
-  let ea = etapa(a); let eb = b.etapa; let acc = texto(e,'accion');
+function accionValida(fid, a, b, e, cambios, p, ea) {
+  let eb = b.etapa; let acc = e.accion;
   // El operador condicional evalúa exclusivamente la acción seleccionada.
   let admin = p.grupoId=='administrador';
-  return (p.permisos.incidencias==2 ? acc in ['primera_respuesta','medidas_inmediatas','evidencia'] : p.permisos.incidencias==3) && ((acc in 'area_solicitante,autorizacion,verificacion,conformidad,reapertura'.split(',') || (acc=='emision_ot_urgente' && ciclo(a)>1))
-  ? n3Accion(fid,a,b,e,cambios,admin)
+  return (p.permisos.incidencias==2 ? acc in ['primera_respuesta','medidas_inmediatas','evidencia'] : p.permisos.incidencias==3) && (
+  acc=='reevaluacion' ? (admin && texto(a,'clase')=='incidencia' && ea=='en_atencion' && eb==ea
+      && camposEvaluados(b,cambios) && b.evaluacion.procede && b.evaluacion.autorizacionRequerida
+      && marca(b.evaluacion,'reevaluada')==true && b.evaluacion.t!=a.evaluacion.t && txt(texto(e,'motivo'),1,500))
+  : acc=='emision_ot_urgente' ? (admin && (ciclo(a)>1
+      ? ea=='en_atencion' && eb==ea && urgenciaValida(a,b) && adicionOTValida(fid,a,b,e,cambios)
+      : ciclo(a)==1 && emisionInicial(fid,a,b,e,cambios,ea) && urgenciaValida(a,b)))
+  : acc in 'area_solicitante,autorizacion,verificacion,conformidad,reapertura'.split(',')
+  ? n3Accion(fid,a,b,e,cambios,admin,ea)
   : acc in 'espera,reanudacion,requisitos,cotizacion,seleccion,comunicacion,compromiso'.split(',') ? exAccion(fid,a,b,e,cambios,admin)
   : acc == 'referencia' ? (admin && ea==eb && valor(a,'clasif') is map && soloCampo(cambios,'clasif') && clasifValida(b.clasif) && cambiosDe(b.clasif,a.clasif).hasOnly(['ref']))
   : acc == 'plazo' ? (ea == eb && !final(ea) && soloCampo(cambios, 'plazo') && esFecha(b.plazo))
@@ -336,15 +345,7 @@ function accionValida(fid, a, b, e, cambios, p) {
       && b.evaluacion.autorizacionRequerida==false))
   : acc == 'preparacion' ? (ea == 'evaluada' && eb == 'evaluada' && soloCampo(cambios, 'intervencionPreparada')
       && b.evaluacion.procede == true && preparadaValida(b.intervencionPreparada))
-  : acc in ['emision_ot','emision_ot_urgente'] ? (ea == 'evaluada' && eb == 'en_atencion'
-      && b.evaluacion.procede == true && (acc=='emision_ot' ? !pendienteAutorizacion(b) : urgenciaValida(a,b))
-      && cambios.hasOnly(acc=='emision_ot'?'estado,mantenimientoIds,mantenimientoId,uResp,tResp'.split(','):'estado,mantenimientoIds,mantenimientoId,uResp,tResp,urgencia'.split(','))
-      && a.get('mantenimientoIds', []).size() == 0 && valor(a,'mantenimientoId')==null
-      && a.get('osIds', []).size() == 0 && b.mantenimientoIds.size() >= 1 && b.mantenimientoIds.size() <= 50
-      && sinDuplicados(b.mantenimientoIds) && b.mantenimientoIds[0] == 'OT-' + fid + '-1'
-      && b.mantenimientoIds[b.mantenimientoIds.size() - 1] == 'OT-' + fid + '-' + string(b.mantenimientoIds.size())
-      && b.mantenimientoId == b.mantenimientoIds[0] && e.refId==b.mantenimientoIds && b.uResp == actor()
-      && (valor(b,'elementoTexto') == null || valor(b,'ubicacionEspacioId') != null))
+  : acc == 'emision_ot' ? (emisionInicial(fid,a,b,e,cambios,ea) && !pendienteAutorizacion(b))
   : acc == 'ot_adicional' ? (ea == 'en_atencion' && eb == 'en_atencion' && !pendienteAutorizacion(b) && adicionOTValida(fid,a,b,e,cambios))
   : acc == 'os' ? (ea == 'en_atencion' && eb == 'en_atencion' && !pendienteAutorizacion(b)
       && soloCampo(cambios, 'osIds') && b.osIds.size() == a.get('osIds', []).size() + 1 && b.osIds.size() <= 50
@@ -360,10 +361,19 @@ function accionValida(fid, a, b, e, cambios, p) {
   : acc == 'ubicacion' ? (ea == eb && !final(ea) && cambios.size() > 0
       && cambios.hasOnly(['ubicacionEspacioId', 'ubicacionTexto']) && ubicacionValida(b))
   : acc == 'responsable' ? (ea == eb && !final(ea) && soloCampo(cambios, 'responsableId') && b.responsableId is string)
-  : acc == 'reevaluacion' ? (texto(a,'clase')=='incidencia' && ea=='en_atencion' && eb==ea
-      && camposEvaluados(b,cambios) && b.evaluacion.procede && b.evaluacion.autorizacionRequerida
-      && marca(b.evaluacion,'reevaluada')==true && b.evaluacion.t!=a.evaluacion.t && txt(texto(e,'motivo'),1,500))
   : false)));
+}
+
+function emisionInicial(fid,a,b,e,cambios,ea) {
+ let ids=b.mantenimientoIds; let n=ids.size();
+ let campos='estado,mantenimientoIds,mantenimientoId,uResp,tResp'.split(',');
+ let prefijo='OT-'+fid+'-';
+ return ea=='evaluada' && b.etapa=='en_atencion' && b.evaluacion.procede==true
+   && cambios.hasOnly(e.accion=='emision_ot' ? campos : campos.concat(['urgencia']))
+   && a.get('mantenimientoIds',[]).size()==0 && a.get('mantenimientoId',null)==null && a.get('osIds',[]).size()==0
+   && n>=1 && n<=50 && sinDuplicados(ids) && ids[0]==prefijo+'1' && ids[n-1]==prefijo+string(n)
+   && b.mantenimientoId==ids[0] && e.refId==ids && b.uResp==actor()
+   && (b.get('elementoTexto',null)==null || b.get('ubicacionEspacioId',null)!=null);
 }
 
 function n6EsperaAcumulada(a,b) {
@@ -372,10 +382,9 @@ function n6EsperaAcumulada(a,b) {
  return a.espera.t is timestamp && b.esperaAcumuladaMs is int && b.esperaAcumuladaMs>=previo
    && fin>=instante()-duration.value(120,'s') && fin<=instante()+duration.value(120,'s');
 }
-function n6TiemposPadre(a,b,acc) {
- let x=cambiosDe(b,a);
+function n6TiemposPadre(a,b,acc,x,ea) {
  return (!('inicioCicloT' in x) || b.inicioCicloT==instante() && (acc=='reapertura'
-      || acc in ['emision_ot','emision_ot_urgente'] && etapa(a)=='evaluada'))
+      || acc in ['emision_ot','emision_ot_urgente'] && ea=='evaluada'))
    && (!('verificacionNoConformeT' in x) || acc=='reapertura' && b.verificacionNoConformeT==null
       || acc=='conformidad' && b.conformidad.resultado=='no_conforme' && b.verificacionNoConformeT==a.verificacion.t)
    && (!('esperaAcumuladaMs' in x) || acc=='reanudacion' && n6EsperaAcumulada(a,b))
@@ -384,10 +393,10 @@ function n6TiemposPadre(a,b,acc) {
 }
 
 function actualizarIncidencia(fid,a,b) {
- let ruta=EVT(fid,numero(b,'nEventos')); let e=datosDespues(ruta); let cambios=k(a,b); let p=perfil();
+ let ruta=EVT(fid,numero(b,'nEventos')); let e=datosDespues(ruta); let x=cambiosDe(b,a); let cambios=k(x); let ea=etapa(a);
  return a.get('clase','incidencia')=='incidencia' && contadores(b)
   && b.nEventos==numero(a,'nEventos')+1 && !exists(ruta)
-  && b.etapa is string && coherente(b) && n6TiemposPadre(a,b,e.accion) && accionValida(fid,a,b,e,cambios,p) && fidelidad(fid,a,b,e,cambios);
+  && b.etapa is string && coherente(b) && n6TiemposPadre(a,b,e.accion,x,ea) && accionValida(fid,a,b,e,cambios,perfil(),ea) && fidelidad(fid,a,b,e,cambios,ea);
  // El padre valida las claves y etapa; el evento nuevo obligatorio valida TODOS los valores.
 }
 function referenciasEmision(fid,d) {
@@ -406,15 +415,15 @@ function contenidoEvento(fid,d,antes,despues,acc) {
 function eventoValido(fid,eid,d) {
  let ruta=F(fid);
  let despues=datosDespues(ruta); let existe=exists(ruta); let antes=existe?datosAntes(ruta):{};
- let acc=texto(d,'accion'); let n=numero(despues,'nEventos');
+ let acc=d.get('accion',''); let n=despues.get('nEventos',0);
  return n is int && n>=1 && eid=='EVT-'+string(n)
-  && (!existe ? (n==1 && acc=='registro') : (n==numero(antes,'nEventos')+1 && acc!='registro'))
+  && (!existe ? (n==1 && acc=='registro') : (n==antes.get('nEventos',0)+1 && acc!='registro'))
   && selloSolicitud(d) && txt(d.detalle,1,2000)
-  && claves(d,'accion,detalle,u,t,prev,despues,refId,evidenciaId,motivo'.split(','))
+  && d.keys().hasOnly('accion,detalle,u,t,prev,despues,refId,evidenciaId,motivo'.split(','))
   && (acc in 'emision_ot,emision_ot_urgente,ot_adicional,os,cotizacion,comunicacion,compromiso'.split(',') ? true : !('refId' in d))
   && (!('motivo' in d) ? true : (acc in 'area_solicitante,reapertura,reevaluacion,reanudacion'.split(',') && txt(d.motivo,1,500)))
   && (acc in ['evidencia','anulacion_evidencia'] ? true : !('evidenciaId' in d))
-  && (acc=='registro' ? true : (existe && (acc in ['anulacion_evidencia','compromiso'] ? true : camposFieles(antes,despues,d,k(antes,despues)))))
+  && (acc in ['registro','anulacion_evidencia','compromiso'] || camposFieles(antes,despues,d,k(despues.diff(antes).affectedKeys())))
   && contenidoEvento(fid,d,antes,despues,acc);
 }
 
@@ -548,9 +557,9 @@ function cierreCompromiso(fid,cid,a,b) {
 // N3. Los datos del ciclo se agregan sin migrar las fallas anteriores.
 function ciclo(d) { return d.get('ciclo',1); }
 function acreditada(d) {
- let a=valor(d,'autorizacion'); let ev=d.get('evaluacion',{});
- return a is map && texto(a,'decision')=='autorizada' && texto(a,'nivel')=='identificado'
-  && numero(a,'ciclo')==ciclo(d) && valor(a,'evaluacionT')==valor(ev,'t');
+ let a=d.get('autorizacion',null); let ev=d.get('evaluacion',{});
+ return a is map && a.get('decision','')=='autorizada' && a.get('nivel','')=='identificado'
+  && a.get('ciclo',0)==ciclo(d) && a.get('evaluacionT',null)==ev.get('t',null);
 }
 function urgenciaVigente(d) { let u=valor(d,'urgencia'); return u is map && numero(u,'ciclo')==ciclo(d); }
 function areaSolicitanteActiva(id) {
@@ -578,9 +587,8 @@ function autorizacionValida(a,b) {
 }
 function urgenciaValida(a,b) {
  let u=b.urgencia;
- return texto(a,'clase')=='incidencia' && a.prioridad=='critica' && a.evaluacion.procede
-  && pendienteAutorizacion(a) && !urgenciaVigente(a)
-  && ((etapa(a)=='evaluada' && ciclo(a)==1) || (etapa(a)=='en_atencion' && ciclo(a)>1))
+ return a.get('clase','')=='incidencia' && a.prioridad=='critica' && a.evaluacion.procede
+  && a.evaluacion.get('autorizacionRequerida',false)==true && !acreditada(a) && !urgenciaVigente(a)
   && u is map && claves(u,'motivo,ciclo,u,t'.split(',')) && selloCiclo(u,a) && txt(u.motivo,1,500);
 }
 function verificacionValida(a,b) {
@@ -605,21 +613,25 @@ function respaldoConformidad(fid,a,c) {
   && e.fecha>=hoyLimaDesde(a.verificacion.t) && e.fecha<=hoyLima()
   && e.t>=a.verificacion.t;
 }
-function conformidadValida(a,b) {
+function conformidadValida(fid,a,b,admin) {
  let c=b.conformidad; let v=a.get('verificacion',{});
  return v is map && v.resultado=='resuelto' && v.ciclo==ciclo(a)
   && c is map && claves(c,'resultado,personaId,areaId,evidenciaId,observacion,motivo,ciclo,u,t'.split(','))
   && c.resultado in ['conforme','no_conforme'] && selloCiclo(c,a)
   && txt(c.observacion,1,1000) && c.personaId is string && c.evidenciaId is string
   && textoOpcional(valor(c,'motivo'), 1, 500)
-  && ((c.resultado=='conforme' && b.etapa=='cerrada' && !(urgenciaVigente(a) && !acreditada(a))
+  && ((c.resultado=='conforme' && b.etapa=='cerrada' && (!urgenciaVigente(a) || acreditada(a) || (admin
+      && a.autorizacion.decision=='no_autorizada' && a.autorizacion.ciclo==ciclo(a)
+      && a.autorizacion.evaluacionT==a.evaluacion.t
+      && c.motivo.matches('^Resolución [A-Za-z0-9][A-Za-z0-9./-]{0,99} del [0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && esFecha(c.motivo.split(' del ')[1]) && datosAntes(EVI(fid,c.evidenciaId)).tipo=='acta'))
     && b.cierre is map && claves(b.cierre,['ciclo','u','t']) && selloCiclo(b.cierre,a) && b.cierre.t==c.t)
    || (c.resultado=='no_conforme' && b.etapa=='en_atencion' && b.verificacion==null && txt(c.motivo,1,500)))
 ;
  // El respaldo se comprueba íntegro en el evento nuevo obligatorio de conformidad.
 }
-function n3Accion(fid,a,b,e,cambios,admin) {
- let ea=etapa(a); let eb=b.etapa; let acc=texto(e,'accion');
+function n3Accion(fid,a,b,e,cambios,admin,ea) {
+ let eb=b.etapa; let acc=e.accion;
  return texto(a,'clase')=='incidencia' && (
   acc=='area_solicitante' ? (ea==eb && ea in ['registrada','evaluada','en_atencion']
    && soloCampo(cambios,'areaSolicitanteId') && valor(a,'conformidad')==null && valor(a,'verificacion')==null
@@ -628,7 +640,7 @@ function n3Accion(fid,a,b,e,cambios,admin) {
   : acc=='conformidad' ? (ea=='verificada' && ('conformidad' in cambios)
    && cambios.hasOnly(['conformidad','cierre','verificacion'])
    && (b.conformidad.resultado=='conforme' ? (valor(b,'verificacion')==a.verificacion && ('cierre' in cambios)) : !('cierre' in cambios))
-   && conformidadValida(a,b))
+   && conformidadValida(fid,a,b,admin))
   : (admin && (
    acc=='autorizacion' ? (ea==eb && soloCampo(cambios,'autorizacion') && autorizacionValida(a,b))
    : acc=='verificacion' ? (ea=='en_atencion' && soloCampo(cambios,'verificacion') && verificacionValida(a,b))
@@ -637,9 +649,6 @@ function n3Accion(fid,a,b,e,cambios,admin) {
     && b.ciclo is int && b.ciclo==ciclo(a)+1 && b.otDesdeCiclo==a.get('mantenimientoIds',[]).size()
     && esFecha(b.plazo) && b.plazo>=hoyLima() && txt(texto(e,'motivo'),1,500)
     && b.verificacion==null && b.conformidad==null && b.cierre==null && b.urgencia==null && b.autorizacion==null)
-   : acc=='emision_ot_urgente' ? (ea=='en_atencion' && eb=='en_atencion' && ciclo(a)>1
-    && cambios.hasOnly(['mantenimientoIds','mantenimientoId','urgencia']) && urgenciaValida(a,b)
-    && adicionOTValida(fid,a,b,e,cambios.difference(['urgencia'].toSet())))
    : false)));
 }
 
