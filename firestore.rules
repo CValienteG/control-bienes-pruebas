@@ -206,11 +206,11 @@ function n5Origen(d) {
   && d.clasif.origen=='inspeccion');
 }
 function formaFallaNueva(fid,d) {
-  return claves(d,'clase,etapa,estado,texto,prioridad,plazo,respuestaHasta,bienIds,bienId,espacioId,elementoTexto,ubicacionEspacioId,ubicacionTexto,medidasInmediatas,u,t,mantenimientoIds,mantenimientoId,osIds,motivo,uResp,tResp,nEventos,nEvidencias,_m,areaSolicitanteId,clasif,origen'.split(','))
+  return claves(d,'clase,etapa,estado,texto,prioridad,plazo,respuestaHasta,bienIds,bienId,espacioId,elementoTexto,ubicacionEspacioId,ubicacionTexto,medidasInmediatas,u,t,mantenimientoIds,mantenimientoId,osIds,motivo,uResp,tResp,nEventos,nEvidencias,_m,areaSolicitanteId,clasif,origen,fechaHecho'.split(','))
     && d.clase == 'incidencia' && d.etapa == 'registrada' && d.estado == 'reportada'
     && d.u == actor() && d.t is string
     && txt(d.texto, 1, 500) && d.prioridad in 'critica,alta,media,baja'.split(',') && esFecha(d.plazo)
-    && fechaOpcional(valor(d,'respuestaHasta'))
+    && fechaOpcional(valor(d,'respuestaHasta')) && (!('fechaHecho' in d) || esFecha(d.fechaHecho))
     && (valor(d,'medidasInmediatas') == null || sello(d.medidasInmediatas))
     && d.get('mantenimientoIds', []) == [] && d.get('osIds', []) == [] && valor(d,'mantenimientoId') == null
     && valor(d,'uResp') == null && valor(d,'tResp') == null && texto(d,'motivo') == ''
