@@ -208,6 +208,13 @@ dialog.modal::backdrop{background:rgba(10,16,13,.45)}
 .m-h{padding:16px 20px;border-bottom:1px solid var(--line)}
 .m-b{padding:16px 20px;display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
 .m-f{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:var(--surface)}
+[data-mail-draft]{display:grid;gap:12px;min-width:0}
+[data-mail-draft] .inp{width:100%}
+[data-mail-draft] .row,.correo-en-expediente{flex-wrap:wrap}
+[data-mail-draft] [aria-disabled=true]{opacity:.6;cursor:default}
+[data-mail-draft] [role=status]{margin:0}
+[data-correo-omitidas]{overflow-wrap:anywhere}
+[data-correo-omitidas] ul{margin:6px 0 0;padding-inline-start:20px}
 .fld{display:grid;gap:4px;min-width:0;align-content:start}
 .fld.full{grid-column:1/-1}
 .fld label{font-size:13px;font-weight:600}
@@ -1411,7 +1418,7 @@ dialog#modal .m-h{border-bottom:1px solid var(--line)}
       <h1>Control de Bienes</h1><div id="sub">Sociedad Bíblica Peruana · Lima</div>
     </div>
     <button type="button" class="btn icon ui4-menu-btn" id="ui4-menu-btn" aria-label="Abrir menú principal" aria-controls="sidebar" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <button class="btn" data-ui="atras" id="volver">‹ Atrás</button><nav id="ruta" aria-label="Ruta"></nav>
+    <button class="btn" data-ui="atras" id="volver" hidden>‹ Atrás</button><nav id="ruta" aria-label="Ruta"></nav>
     <button type="button" class="btn icon ui4-gs-btn" id="ui4-gs-btn" aria-label="Buscar en todo" aria-controls="gs" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4" stroke-linecap="round"/></svg></button>
     <div class="gsearch" id="gs" role="search">
       <svg class="gs-ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -1777,6 +1784,7 @@ function exigirEscritura(modulo,n=3){
 }
 const PU_ACCIONES_ADMIN=/^(pu|cfConfig$|cfEmitir|rcImport|ar(?:Nueva|Editar)|pe(?:Nueva|Editar|Unir|DesdeTexto|Vincular)|esp(?:Editar|Sembrar|Nuevo)|pr(?:Editar|Nuevo)|pp(?:Nuevo|Editar|CrearVisita|Activar|Eliminar|Generar)|vi(?:Nueva|Verificar)|oc(?:Aprobar|Rechazar|Anular|Config)|co(?:Nuevo|Editar)|ce(?!.*(?:Abrir|Ver|Excel|Descargar))|cu(?!.*(?:Ver|Excel|Descargar|Ficha|Tab|Abrir|Filtro))|n[2345](?:Autorizar|Verificar|Evaluar|Conformidad|Urgente|Emitir|Reabrir|Regularizar|AsignarArea)|f(?:Aceptar|OTAdicional|Urgente)|e2(?:Autorizar|Denegar)|c1(?:Articulo|Deposito|Anular))/;
 function puPermiteAccion(a,id){
+ if(a==='prepararCorreo')return !S.readonly&&['incidencias','mantenimiento','compras'].some(m=>puNivel(m)===3);
  if(/^(cuad|sub)(Ajustar|Norte|Toggle|Nombres|Nueva|Mover|Quitar|Cancelar)$/.test(a))return false;
  if(/^z1[A-Z]/.test(a)){
   if(['z1Seleccionar','z1Historial'].includes(a))return puNivel('patrimonio')>=1;
@@ -2050,7 +2058,9 @@ function render(){
 }
 function doRender(){
   const m=$('#main');
+  cfGuardarAperturaCR(m);
   const menus=guardarMenusRedibujoUI(m,contextoMenusUI());
+  const focoMenu=focoMenuCerradoUI(m);
   const sistemaFicha=S.view==='sistemas'?S.sisSel:null;if(sistemaFicha)S.sisSel=null;
   S._ver=(S._ver||0)+1; setSync();
   if(S.puSesion)puSuscripciones();
@@ -2066,6 +2076,7 @@ function doRender(){
   else if(ES_MOVIL && !(S.view==='llaves'&&new URLSearchParams(location.hash.split('?')[1]||'').get('vista')==='campo') && !(S.view==='consumibles'&&new URLSearchParams(location.hash.split('?')[1]||'').get('vista')==='contar'))html+=G.movil()+`${puVista('llaves')?`<a href="${l1Enlace({vista:'campo'})}">Abrir Prueba en campo</a>`:''}`+(puVista('consumibles')&&depositos().length?` · <a href="${c1Enlace({vista:'contar'})}">Contar consumibles</a>`:'')+(i27PuedeContar()?` · <a href="${i27Enlace(null)}">Mis ambientes</a>`:'');
   else html += ({configuracion:vConfiguracion,usuarios:vUsuariosPantalla,respaldo:vRespaldo,resumen:vInicio, cumplimiento:vCumplimiento, vencimientos:vVencimientos, llaves:vLlaves, consumibles:()=>vConsumibles(), movimientos:()=>vMovimientos(), indicadores:()=>vIndicadores(), bienes:vBienes, ciclo:vCiclo, mantenimientos:vMant, sistemas:vSistemas, planos:vPlanos, inventario:vInv, espacios:()=>S.espVista==='planos'?vPlanosConsultaUI():vEspacios(), areas:vAreas, personas:vPersonas, tipos:vTipos, proveedores:vProveedores, planes:vPlanes, fallas:vFallas, gastos:vCostos, reposicion:vReposicion, presupuesto:vPresupuesto, ordenesCompra:vOrdenesCompra, contratos:vContratos, listas:vListas, conciliacion:vConciliacion, cierreFormal:vCierreFormal}[S.view]||vResumen)();
   const kept=false; m.innerHTML=html;
+  cfRecuperarAperturaCR(m);
   if(S.sel&&puVista('bienes')) renderDrawer();
   if(!kept && $('#scanres')) renderScanRes();
   presentarPantalla();
@@ -2073,6 +2084,7 @@ function doRender(){
   if(fid && !kept){ const el=document.getElementById(fid); if(el){ el.focus(); if(ss && el.setSelectionRange) try{ el.setSelectionRange(ss[0],ss[1]); }catch(e){} } }
   aplicarPermisos();
   restaurarMenusRedibujoUI(m,menus);
+  resolverMenuUI(focoMenu)?.focus({preventScroll:true});
   programarActividad();if(UI_NAV.record&&UI_NAV.pendingRecord&&!$('#drawer').classList.contains('on')&&!$('#modal').open)abrirRegistroRutaActualUI();if(!UI_NAV.applying)registrarRecienteUI();if(sistemaFicha)abrirSistemaUI(sistemaFicha);
 }
 /* Etapa 2.4: navegación en 4 secciones con subpestañas */
@@ -2636,6 +2648,7 @@ function renderDrawer(){
   const contexto=contextoMenusUI(d);
   const mismaFicha=d.classList.contains('on')&&contextosMenusUI.get(d)===contexto;
   const menus=guardarMenusRedibujoUI(d,contexto);
+  const focoMenu=focoMenuCerradoUI(d);
   const cuerpo=d.querySelector('.dr-b');
   const desplazamiento=mismaFicha&&cuerpo?[d.scrollTop,cuerpo.scrollTop]:null;
   if(!b){ d.innerHTML=`<div class="dr-h"><div class="row between"><h2>Bien eliminado</h2><button class="btn ghost dr-close" data-act="closeBien" aria-label="Cerrar">✕</button></div></div>`; return; }
@@ -2675,6 +2688,7 @@ function renderDrawer(){
   }
   aplicarPermisos(d);
   restaurarMenusRedibujoUI(d,contexto===contextoMenusUI(d)?menus:[]);
+  resolverMenuUI(focoMenu)?.focus({preventScroll:true});
 }
 
 
@@ -3918,10 +3932,18 @@ async function respaldarTomaEliminada(t,C){
 }
 Object.assign(ACT,{ respaldo: async()=>{ exigirAdmin();const cols=['bienes','mantenimientos','tomas','sistemas','equipos','planos','config','espacios','areas','personas','tiposBien','dudas','proveedores','planesPreventivos','fallas','presupuestos','ordenesCompra','visitas','contratos','registrosContables','conciliacionNotas','informesInventario']; const out={app:'control-bienes',v:1,fecha:nowIso(),por:S.myName||'',colecciones:{}};
     cols.forEach(c=>{ out.colecciones[c]=structuredClone(S.data[c]||{}); });
-    for(const c of ['config','personasPrivadas','proveedoresContacto','proveedoresCuentas'])out.colecciones[c]=await coleccionCR(c);
-    out.colecciones[Z1_HIST]=await coleccionCR(Z1_HIST);
+    for(const c of ['config','personasPrivadas','proveedoresContacto','proveedoresCuentas'])out.colecciones[c]=await coleccionCR(c,{actualizar:false});
+    quitarMarcaCargaPruebas(out.colecciones.config);
+    out.colecciones[Z1_HIST]=await coleccionCR(Z1_HIST,{actualizar:false});
     out.colecciones.tomas=Object.fromEntries(Object.entries(out.colecciones.tomas).filter(([,t])=>!tomaPorCRRetirada(t)));
-    for(const id of Object.keys(out.colecciones.tomas)){out.colecciones[`tomas/${id}/conteos`]=await coleccionCR(`tomas/${id}/conteos`);if(i27Modo(S.data.tomas[id]))out.colecciones[`tomas/${id}/ambientes`]=await coleccionCR(`tomas/${id}/ambientes`);}
+    for(const [id,toma] of Object.entries(out.colecciones.tomas)){
+      out.colecciones[`tomas/${id}/conteos`]=await coleccionCR(`tomas/${id}/conteos`,{actualizar:false});
+      if(i27Modo(toma)){
+        const ruta=`tomas/${id}/ambientes`,salas=await coleccionCR(ruta,{actualizar:false});
+        // La toma materializa una sala al usarla por primera vez. El respaldo incluye también las iniciales.
+        out.colecciones[ruta]={...Object.fromEntries((toma.ambienteIds||[]).map(sala=>[sala,i27SalaNueva()])),...salas};
+      }
+    }
     await rcRespaldar(out);
     await cfRespaldar(out);
     await n2Respaldar(out);
@@ -4626,8 +4648,10 @@ async function datosExcelCompleto(){
    ]);
    Object.assign(datos,{personasPrivadas,config});
   }else if(puNivel('patrimonio')>=1&&S.loaded[Z1_RUTA]!==true){
-   const zonas=await FS.doc(Z1_RUTA).get({source:'server'});
-   if(zonas.exists)datos.config={...datos.config,zonificacion:zonas.data()};
+   const doc=await FS.doc(Z1_RUTA).get({source:'server'});
+   const zonas=doc.exists?doc.data():null;
+   if(zonas&&!zonas._del)datos.config={...datos.config,zonificacion:limpiarDocumento(zonas)};
+   else delete datos.config?.zonificacion;
   }
  }
  async function leerConteosYExpedientes(){
@@ -4860,6 +4884,10 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-b2-plegar]');if(!t)return;e.preventDefault();e.stopImmediatePropagation();const A=S.b2Abiertos||(S.b2Abiertos=new Set()),id=t.dataset.b2Plegar;A.has(id)?A.delete(id):A.add(id);render();},true);
 document.addEventListener('click',e=>{
  const accion=e.target.closest(ACCION_MENU_UI);
+ const menu=accion?.closest('details.menu > .menu-list')?.parentElement;
+ const modal=$('#modal');
+ if(!modal.open)menuAntesDeAbrirUI=menu?referenciaMenuUI(menu):null;
+ if(menu&&controlMenuDisponibleUI(menu.firstElementChild))menu.firstElementChild.focus({preventScroll:true});
  document.querySelectorAll('details.menu[open]').forEach(d=>{
   if(!d.contains(e.target)||d.hasAttribute('data-menu-toma')&&e.target.closest('[role=menuitem]'))d.open=false;
   else if(!d.hasAttribute('data-menu-toma')&&!d.matches('.filtros-cr')&&d.closest('#main,#drawer')&&
@@ -6161,7 +6189,7 @@ Object.assign(ACT,{
  v2Plan(id){ppFicha(id);},
  fAgregar(){exigirEscritura();const q=norm($('#f-buscar').value),x=objetivos().find(x=>norm(x.codigo)===q||x.codCont&&norm(x.codCont)===q);const err=$('#ferr');let motivo='';if(!x||x.etapa==='baja')motivo='Elige un bien o equipo disponible del buscador.';else if(S.fDraft.includes(x.id))motivo='No se permiten bienes duplicados.';else if(S.fDraft.length>=50)motivo='Elige entre 1 y 50 bienes o equipos.';if(motivo){err.textContent=motivo;err.hidden=false;return;}err.hidden=true;S.fDraft.push(x.id);$('#f-buscar').value='';fallaSeleccionPintar();},
  fQuitar(i){exigirEscritura();S.fDraft.splice(Number(i),1);fallaSeleccionPintar();},
- fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:id,note:`<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${esc(MEST[m.estado]?.l||m.estado)} · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(f.id)}</button></p>`).join('')}${m.costo!=null?`<p>Costo registrado ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
+ fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:id,note:`${correoBoton('ot',id)}<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${esc(MEST[m.estado]?.l||m.estado)} · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(f.id)}</button></p>`).join('')}${m.costo!=null?`<p>Costo registrado ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
 });
 for(const n of ['prNuevo','prEditar','prDesactivar','ppNuevo','ppEditar','ppGenerar','ppProponerVisita','ppProgramar','ppPreparar','ppMoverVisitas','viAnular','fAceptar','fDescartar','fCrearOS','fNuevaOT'])ADMIN_ACT.add(n);
 RO_OK.push('v2Plan','fFiltro','fFiltroIr','fSeguimiento','fVerOT');
@@ -6521,7 +6549,7 @@ Object.assign(ACT,{
 Object.assign(ACT,{
  ecoGastosExcel(){return ecoGastosExcel();},repoExcel(){return repoExcel();},presEditar(){presForm();},
  ocNueva(){ocForm();},ocEditar(id){return ocForm(id);},ocAprobar(id){ocAprobarForm(id);},ocConformidad(id){return n5VisitasOS(id).length?n5ConformidadForm(id):ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
- ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:ceOrdenAcciones({...o,id})+ocDocumentoHtml(o)+n5PendientesOSHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
+ ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:correoBoton('ordenCompra',id)+ceOrdenAcciones({...o,id})+ocDocumentoHtml(o)+n5PendientesOSHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
  ocAgregarItem(){exigirEscritura();ocItemsPintar([...ocItemsLeer(),{descripcion:'',cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]);},
  ocQuitarItem(_,el){exigirEscritura();const L=ocItemsLeer();L.splice(Number(el.dataset.i),1);ocItemsPintar(L);}
 });
@@ -6656,15 +6684,16 @@ function otProgramacionDatos(v){
  if(!otInicioTerminoValidos(inicioProgramado,terminoProgramado))throw Error('El término previsto debe ser igual o posterior al inicio programado.');
  return {fechaProg:otDia(inicioProgramado),inicioProgramado,terminoProgramado};
 }
+function instanteNanos(t){
+ if(!t)return null;
+ const segundos=t?.seconds??t?._seconds;
+ if(Number.isSafeInteger(segundos))return BigInt(segundos)*1000000000n+BigInt(t.nanoseconds??t._nanoseconds??0);
+ const instante=n3Instante(t);
+ return Number.isFinite(instante)?BigInt(instante)*1000000n:null;
+}
 function otUrgenciaPermiteEdicion(f){
  if(f?.clase!=='incidencia'||f.prioridad!=='critica'||!n3Urgencia(f)||!f.evaluacion?.t||!f.urgencia?.t)return false;
- const orden=t=>{
-  const segundos=t?.seconds??t?._seconds;
-  if(Number.isSafeInteger(segundos))return BigInt(segundos)*1000000000n+BigInt(t.nanoseconds??t._nanoseconds??0);
-  const instante=n3Instante(t);
-  return Number.isFinite(instante)?BigInt(instante)*1000000n:null;
- };
- const evaluacion=orden(f.evaluacion.t),urgencia=orden(f.urgencia.t);
+ const evaluacion=instanteNanos(f.evaluacion.t),urgencia=instanteNanos(f.urgencia.t);
  return evaluacion!=null&&urgencia!=null&&evaluacion<=urgencia;
 }
 function otTerminacionLimitada(f){
@@ -7647,8 +7676,32 @@ function cfListaResolverUI(tipo, t, F=cfFilas(t), c=cfChecklist(t,F)) {
   if (tipo === 'notas') return vivos(S.data.conciliacionNotas).filter(n => n.id.startsWith(encodeURIComponent(t.id)+'__') && n.estado !== 'aclarado').map(n => ({codigo:n.id,nombre:n.texto}));
   return F.filter(b => b.fuente === (tipo === 'sinPersona' ? 'ninguna' : 'sinVincular')).map(b => ({codigo:b.codigo || b.id,nombre:b.descripcion,persona:b.persona}));
 }
+let cfAperturaCR;
+function cfGuardarAperturaCR(main){
+  if(S.view!=='cierreFormal'||cfAperturaCR?.datos!==S.data||cfAperturaCR.toma!==S.cfToma){
+    cfAperturaCR=null;
+    return;
+  }
+  const panel=main.querySelector('[data-cf-cierre-cr]');
+  if(!panel)return;
+  cfAperturaCR.abierto=panel.open;
+  cfAperturaCR.mas=!!panel.querySelector('[data-ver-mas]')?.open;
+}
+function cfRecuperarAperturaCR(main){
+  if(S.view!=='cierreFormal')return;
+  const panel=main.querySelector('[data-cf-cierre-cr]');
+  if(!panel)return;
+  const toma=panel.dataset.cfCierreCr;
+  if(cfAperturaCR?.datos!==S.data||cfAperturaCR.toma!==toma){
+    cfAperturaCR={datos:S.data,toma,abierto:false,mas:false};
+    return;
+  }
+  panel.open=cfAperturaCR.abierto;
+  const mas=panel.querySelector('[data-ver-mas]');
+  if(mas)mas.open=cfAperturaCR.mas;
+}
 function cfPanelUI(t,F,c) {
-  return `<section data-cf-checklist><div class="cols"><article class="card" data-cf-cifra="dudas"><h3>${esc(plOrg(c.dudas,'duda abierta','dudas abiertas'))}</h3><button class="btn" data-ui="cfResolverUI" data-id="dudas">Ver dudas</button></article><article class="card" data-cf-cifra="notas"><h3>${esc(plOrg(c.notasPendientes,'nota de conciliación','notas de conciliación'))}</h3><button class="btn" data-ui="cfResolverUI" data-id="notas">Ver notas</button></article><article class="card" data-cf-cifra="sinPersona"><h3>${esc(plOrg(c.sinPersona,'bien sin custodio','bienes sin custodio'))}</h3>${c.sinVincular?`<p class="small muted">${esc(plOrg(c.sinVincular,'custodio sin vincular','custodios sin vincular'))}</p>`:''}<div class="row"><button class="btn" data-ui="cfResolverUI" data-id="sinPersona">Asignar custodio</button>${c.sinVincular?`<button class="btn" data-ui="cfResolverUI" data-id="sinVincular">Vincular custodio</button>`:''}</div></article></div><p>Registro contable seleccionado: ${c.registro ? 'Sí' : 'No'} <button class="btn link" data-act="cfIrConciliacion">${c.registro ? 'Consultar' : 'Seleccionar registro'}</button></p><p data-importante>Cierre por CR: ${c.cerrados} / ${c.totalCR} cerrados${c.abiertos.length ? ' · '+c.abiertos.length+' abiertos' : ''}. Los CR abiertos mantienen el informe PRELIMINAR.</p><details data-cf-cierre-cr><summary>Cierre del inventario por CR · ${c.cerrados} / ${c.totalCR} cerrados</summary><div class="card">${listaAmpliableUI(c.crs,cr => `<p data-cf-cr>${esc(nombreCR(cr))} · ${c.abiertos.includes(cr) ? 'Abierto' : 'Cerrado'}</p>`)}<button class="btn" data-ui="cfResolverUI" data-id="cr">${c.abiertos.length ? 'Resolver' : 'Consultar'} CR abiertos (${c.abiertos.length})</button><button class="btn" data-act="cfIrToma">Ir a la toma</button></div></details></section>`;
+  return `<section data-cf-checklist><div class="cols"><article class="card" data-cf-cifra="dudas"><h3>${esc(plOrg(c.dudas,'duda abierta','dudas abiertas'))}</h3><button class="btn" data-ui="cfResolverUI" data-id="dudas">Ver dudas</button></article><article class="card" data-cf-cifra="notas"><h3>${esc(plOrg(c.notasPendientes,'nota de conciliación','notas de conciliación'))}</h3><button class="btn" data-ui="cfResolverUI" data-id="notas">Ver notas</button></article><article class="card" data-cf-cifra="sinPersona"><h3>${esc(plOrg(c.sinPersona,'bien sin custodio','bienes sin custodio'))}</h3>${c.sinVincular?`<p class="small muted">${esc(plOrg(c.sinVincular,'custodio sin vincular','custodios sin vincular'))}</p>`:''}<div class="row"><button class="btn" data-ui="cfResolverUI" data-id="sinPersona">Asignar custodio</button>${c.sinVincular?`<button class="btn" data-ui="cfResolverUI" data-id="sinVincular">Vincular custodio</button>`:''}</div></article></div><p>Registro contable seleccionado: ${c.registro ? 'Sí' : 'No'} <button class="btn link" data-act="cfIrConciliacion">${c.registro ? 'Consultar' : 'Seleccionar registro'}</button></p><p data-importante>Cierre por CR: ${c.cerrados} / ${c.totalCR} cerrados${c.abiertos.length ? ' · '+c.abiertos.length+' abiertos' : ''}. Los CR abiertos mantienen el informe PRELIMINAR.</p><details data-cf-cierre-cr="${esc(t.id)}"><summary>Cierre del inventario por CR · ${c.cerrados} / ${c.totalCR} cerrados</summary><div class="card">${listaAmpliableUI(c.crs,cr => `<p data-cf-cr>${esc(nombreCR(cr))} · ${c.abiertos.includes(cr) ? 'Abierto' : 'Cerrado'}</p>`)}<button class="btn" data-ui="cfResolverUI" data-id="cr">${c.abiertos.length ? 'Resolver' : 'Consultar'} CR abiertos (${c.abiertos.length})</button><button class="btn" data-act="cfIrToma">Ir a la toma</button></div></details></section>`;
 }
 function cfResolverUI(tipo) {
     const t={id:S.cfToma,...S.data.tomas[S.cfToma]}, L=cfListaResolverUI(tipo,t),
@@ -7995,7 +8048,7 @@ function n2HistorialHtml(f){N2_HIST_FID=f.id;const P=S.data[`fallas/${f.id}/even
 function n2IntervencionesHtml(f){return `${n2PreparadaHtml(f)}<h3>Órdenes de trabajo</h3><p>${fallaAvance(f)}</p>${n2OTIds(f.id,f).map(id=>{const m=S.data.mantenimientos[id];return `<p>${n2Boton('fVerOT',id,esc(id),'Consulta la OT y su estado actual.','link')} · ${esc(m?otNombre(m)+' · '+(MEST[m.estado]?.l||m.estado):'No disponible')}</p>`;}).join('')}<h3>Órdenes de servicio</h3><p>${fallaOSHtml(f)}</p>${S.admin&&!S.readonly&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)?`<div class="row">${n2Boton('fNuevaOT',f.id,'Crear otra OT','Agrega una sola OT al final, conservando las referencias anteriores.')}${n2Boton('fCrearOS',f.id,'Crear OS','Crea una OS borrador enlazada y registra su referencia.')}</div>`:''}${fallaEstado(f)==='atendida'&&!f.clase?'<p>Atendida, sin verificación registrada.</p>':''}`;}
 function n2ResumenHtml(f){const e=f.evaluacion||{},ots=n2OTIds(f.id,f).map(id=>S.data.mantenimientos[id]).filter(Boolean),real=ots.filter(m=>m.estado==='completado'&&Number.isFinite(m.costo)&&m.costo>=0).reduce((a,m)=>a+m.costo,0),E=Object.keys(S.data[`fallas/${f.id}/evidencias`]||{}).length;
  const acciones=!S.readonly&&!n2Final(f)?`${!f.primeraRespuesta?n2Boton('fPrimeraRespuesta',f.id,'Registrar primera respuesta','Registra una primera actuación, una sola vez.'):''}${!f.medidasInmediatas?n2Boton('fMedidas',f.id,'Registrar medidas inmediatas','Hechos de seguridad; no crea órdenes ni gasto.'):''}${n2Boton('fEditarPlazo',f.id,'Cambiar plazo','Registra el plazo anterior y el nuevo.')}${S.admin?n2Boton('fUbicacion',f.id,'Precisar ubicación','Registra la ubicación anterior y la nueva.')+n2Boton('fResponsable',f.id,'Cambiar responsable','Asigna una persona activa y conserva el dato anterior.')+(!f.espera&&['registrada','evaluada','en_atencion'].includes(n2Etapa(f))?n2Boton('exEspera',f.id,'Poner en espera','Solo Administración. Detiene la emisión de OT y OS; el plazo sigue corriendo.'):''):''}`:'';
- return `${n3ControlHtml(f)}${ecoAvisoGasto(f.id,f)}<div class="grid2"><section class="card"><h3>Planificación</h3><dl>${n2Dato('Clase',esc(f.clase||'incidencia'))}${n2Dato('Fecha en que se observó',esc(p4FechaObservacion(f)))}${n2Dato('Prioridad',esc(FALLA_PRI[fallaPrioridad(f)]))}${n2Dato('Plazo de solución',f.plazo?fmtD(f.plazo):'Sin plazo')}${n2Dato('Objetivo de primera respuesta',f.respuestaHasta?fmtD(f.respuestaHasta):'No fijado')}${n2Dato('Primera respuesta',f.primeraRespuesta?esc(f.primeraRespuesta.texto)+' · '+n2Fecha(f.primeraRespuesta.t):'Sin registro')}${n2Dato('Medidas inmediatas',f.medidasInmediatas?esc(f.medidasInmediatas.texto)+' · '+n2Fecha(f.medidasInmediatas.t):'Sin registro')}${n2Dato('Fecha de evaluación',e.t?n2Fecha(e.t):'Sin evaluación')}${n2Dato('Costo estimado con IGV',f.costoEstimado==null?'Sin estimado':money(f.costoEstimado))}${n2Dato('Área del gasto',esc(S.data.areas?.[f.areaGastoId]?.nombre||f.areaGastoId||'Sin asignar'))}</dl></section><section class="card"><h3>Organización</h3><dl>${n2Dato('Objetivos',fallaObjetivosHtml(f))}${n2Dato('Ubicación',esc(n2UbicacionTexto(f)))}${n2Dato('Responsable',esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar'))}${n2Dato('Ejecutor',esc(ui3Etiqueta(e.ejecutor)||'Sin evaluación'))}${n2Dato('Cobertura',esc(ui3Etiqueta(e.cobertura)||'Sin evaluación'))}${n2Dato('Garantía',esc(ui3Etiqueta(e.garantia)||'Sin evaluación'))}</dl></section><section class="card"><h3>Dirección</h3>${n2PreparadaHtml(f)}<p>${fallaAvance(f)}</p><p>${fallaOSHtml(f)}</p></section><section class="card"><h3>Control</h3><p>Costo real de OT completadas: <b>${money(real)}</b></p><p>Estimado: ${f.costoEstimado==null?'Sin estimado':money(f.costoEstimado)}</p><p>${E} referencias documentales</p>${f.clase==='incidencia'?'<p>Administración verifica; el área solicitante otorga la conformidad.</p>':'<p>Atención calculada por las OT; se conserva el registro anterior.</p>'}</section></div><div class="row" style="flex-wrap:wrap">${acciones}${S.admin&&!S.readonly&&['evaluada','en_atencion'].includes(n2Etapa(f))?n2Boton('fEvaluar',f.id,'Reevaluar','Registra una evaluación con autor y hora del servidor.')+((n2Etapa(f)==='evaluada'&&f.evaluacion?.procede)?n2Boton('fPreparar',f.id,'Preparar intervención','Guarda la planificación sin emitir órdenes ni autorización.'):''):''}</div>`;
+ return `${n3ControlHtml(f)}${ecoAvisoGasto(f.id,f)}<div class="grid2"><section class="card"><h3>Planificación</h3><dl>${n2Dato('Clase',esc(f.clase||'incidencia'))}${n2Dato('Fecha en que se observó',esc(p4FechaObservacion(f)))}${n2Dato('Prioridad',esc(FALLA_PRI[fallaPrioridad(f)]))}${n2Dato('Plazo de solución',f.plazo?fmtD(f.plazo):'Sin plazo')}${n2Dato('Objetivo de primera respuesta',f.respuestaHasta?fmtD(f.respuestaHasta):'No fijado')}${n2Dato('Primera respuesta',f.primeraRespuesta?esc(f.primeraRespuesta.texto)+' · '+n2Fecha(f.primeraRespuesta.t):'Sin registro')}${n2Dato('Medidas inmediatas',f.medidasInmediatas?esc(f.medidasInmediatas.texto)+' · '+n2Fecha(f.medidasInmediatas.t):'Sin registro')}${f.clase==='incidencia'?'':n2Dato('Fecha de evaluación',e.t?n2Fecha(e.t):'Sin evaluación')}${n2Dato('Costo estimado con IGV',f.costoEstimado==null?'Sin estimado':money(f.costoEstimado))}${n2Dato('Área del gasto',esc(S.data.areas?.[f.areaGastoId]?.nombre||f.areaGastoId||'Sin asignar'))}</dl></section><section class="card"><h3>Organización</h3><dl>${n2Dato('Objetivos',fallaObjetivosHtml(f))}${n2Dato('Ubicación',esc(n2UbicacionTexto(f)))}${n2Dato('Responsable',esc(S.data.personas?.[f.responsableId]?.nombre||'Sin asignar'))}${n2Dato('Ejecutor',esc(ui3Etiqueta(e.ejecutor)||'Sin evaluación'))}${n2Dato('Cobertura',esc(ui3Etiqueta(e.cobertura)||'Sin evaluación'))}${n2Dato('Garantía',esc(ui3Etiqueta(e.garantia)||'Sin evaluación'))}</dl></section><section class="card"><h3>Dirección</h3>${n2PreparadaHtml(f)}<p>${fallaAvance(f)}</p><p>${fallaOSHtml(f)}</p></section><section class="card"><h3>Control</h3><p>Costo real de OT completadas: <b>${money(real)}</b></p><p>Estimado: ${f.costoEstimado==null?'Sin estimado':money(f.costoEstimado)}</p><p>${E} referencias documentales</p>${f.clase==='incidencia'?'<p>Administración verifica; el área solicitante otorga la conformidad.</p>':'<p>Atención calculada por las OT; se conserva el registro anterior.</p>'}</section></div><div class="row" style="flex-wrap:wrap">${acciones}${S.admin&&!S.readonly&&['evaluada','en_atencion'].includes(n2Etapa(f))?n2Boton('fEvaluar',f.id,'Reevaluar','Registra una evaluación con autor y hora del servidor.')+((n2Etapa(f)==='evaluada'&&f.evaluacion?.procede)?n2Boton('fPreparar',f.id,'Preparar intervención','Guarda la planificación sin emitir órdenes ni autorización.'):''):''}</div>`;
 }
 function v3ProcesoHtml(f){const e=n2Etapa(f),orden=['registrada','evaluada','en_atencion',...(f.clase==='incidencia'?['verificada','cerrada']:[])],fin=['descartada','duplicada'].includes(e),pos=f.clase||fallaEstado(f)!=='atendida'?orden.indexOf(e):orden.length,pasos=orden.map((et,k)=>({t:N2_ETAPAS[et],c:fin?'':k<pos?'hecho':k===pos?'actual':''}));if(!f.clase)pasos.push({t:'Atendida, sin verificación registrada',c:fallaEstado(f)==='atendida'?'actual':''});if(fin)pasos.push({t:N2_ETAPAS[e],c:'actual fin'});pasos.splice(2,0,{t:'Cotizaciones y selección'+((f.nCotizaciones||0)>0||f.seleccion?'':' · No usado'),c:(f.nCotizaciones||0)>0||f.seleccion?'hecho':'no-usado'});
  return `<nav aria-label="Etapas de la incidencia" class="v3-proceso">${pasos.map((p,k)=>`<span class="v3-proceso-paso ${p.c}"${p.c.includes('actual')?' aria-current="step"':''}><i aria-hidden="true">${p.c==='hecho'?'✓':k+1}</i><span>${esc(p.t)}</span></span>`).join('')}</nav>`;}
@@ -8790,10 +8843,36 @@ function n3AccionesHtml(f){
  if(ea==='verificada')add('fConformidad','Registrar conformidad del área','Identifica a quien otorga y el acta o correo posterior a la verificación.');
  return `<div class="row" style="flex-wrap:wrap" data-n3-acciones>${acciones.join('')}</div>`;
 }
+function n3Participantes(f){
+ const evaluacion=f?.evaluacion,ciclo=n3Ciclo(f),a=f.autorizacion,v=f.verificacion;
+ const autorizacion=evaluacion?.t&&a?.ciclo===ciclo&&jsonEstable(a.evaluacionT)===jsonEstable(evaluacion.t)?a:null;
+ // Una OT urgente puede verificarse antes de regularizar. La fecha de comparación es la evaluación.
+ const despues=instanteNanos(v?.t),antes=instanteNanos(evaluacion?.t);
+ const verificacion=v?.ciclo===ciclo&&despues!==null&&antes!==null&&despues>=antes?v:null;
+ const autorizo=f.clase==='incidencia'&&evaluacion?.autorizacionRequerida===true&&autorizacion?.decision==='autorizada'
+  &&evaluacion.u&&evaluacion.u===autorizacion.u;
+ return {evaluacion,autorizacion,verificacion,autorizo};
+}
+function n3PersonaFecha(registro){
+ return [registro.u?esc(who(registro.u)):'No verificable',registro.t?n2Fecha(registro.t):''].filter(Boolean).join(' · ');
+}
+function n3AvisoMismaCuenta(f,paso){
+ if(f?.clase!=='incidencia'||!S.me)return '';
+ const {evaluacion,autorizo}=n3Participantes(f);
+ if(evaluacion?.u!==S.me)return '';
+ if(paso==='autorizar'&&evaluacion.autorizacionRequerida===true&&evaluacion.t)
+  return '<p class="banner warn" role="status" data-aviso-misma-cuenta>Esta cuenta también hizo la evaluación. Puedes continuar.</p>';
+ if(paso==='verificar'&&autorizo)
+  return '<p class="banner warn" role="status" data-aviso-misma-cuenta>Esta cuenta también evaluó y autorizó. Puedes continuar.</p>';
+ return '';
+}
 function n3ControlHtml(f){
  if(f.clase!=='incidencia')return '';
  const a=f.autorizacion,v=f.verificacion,c=f.conformidad,e=c?S.data[`fallas/${f.id}/evidencias`]?.[c.evidenciaId]:null;
- return `<section class="card" data-n3-control><h3>Control del ciclo ${n3Ciclo(f)}</h3><dl>${n2Dato('Área solicitante',esc(S.data.areas?.[f.areaSolicitanteId]?.nombre||f.areaSolicitanteId||'Sin asignar'))}${n2Dato('Autorización',a?esc(a.decision==='autorizada'?(n3Acreditada(f)?'Acreditada':'Respaldo insuficiente: falta documento identificado'):'No autorizada')+' · ciclo '+a.ciclo+' · '+n2Fecha(a.t)+' · '+esc(who(a.u)):'Sin registro')}${n2Dato('Documento de autorización',a?esc(a.documento.tipo)+(a.documento.numero?' N.° '+esc(a.documento.numero):'')+(a.documento.fecha?' del '+fmtD(a.documento.fecha):'')+' '+n2EnlaceHtml(a.documento.enlace):'Sin registro')}${n2Dato('Verificación técnica',v?esc(v.resultado==='resuelto'?'Resuelto':'No resuelto')+' · '+esc(v.observacion)+' · ciclo '+v.ciclo+' · '+n2Fecha(v.t)+' · '+esc(who(v.u)):'Sin registro')}</dl>${c?`<p><b>${c.resultado==='conforme'?'Conforme':'No conforme'}</b> · ${esc(c.observacion)}${c.motivo?' · Motivo: '+esc(c.motivo):''}</p><p>Otorgada por: ${esc(S.data.personas?.[c.personaId]?.nombre||c.personaId)} (${esc(S.data.areas?.[c.areaId]?.nombre||c.areaId)}) · Registrada por: ${esc(who(c.u))}, ${n2Fecha(c.t)}</p><p>Respaldo registrado: ${e?esc(e.tipo==='acta'?'Acta':'Correo')+(e.numero?' N.° '+esc(e.numero):'')+' del '+fmtD(e.fecha)+' · '+n2EnlaceHtml(e.enlace)+(e.anulada?' · ANULADO':''):esc(c.evidenciaId)}</p><p class="hint">Se registra la referencia del respaldo; la app no comprueba su firma, autenticidad ni contenido.</p>`:''}${f.cierre?`<p>Cierre del ciclo ${f.cierre.ciclo} · ${n2Fecha(f.cierre.t)} · ${esc(who(f.cierre.u))}</p>`:''}</section>${n3AccionesHtml(f)}`;
+ const {evaluacion,autorizacion,verificacion,autorizo}=n3Participantes(f),d=a?.documento;
+ const estadoA=a&&(!autorizacion?'De otra evaluación o ciclo':a.decision==='autorizada'?(n3Acreditada(f)?'Acreditada':'Respaldo insuficiente: falta documento identificado'):'No autorizada');
+ const aviso=autorizo?`<p class="banner warn" role="status" data-aviso-misma-cuenta>${verificacion?.u===evaluacion.u?'La misma cuenta evaluó, autorizó y verificó este ciclo.':'La misma cuenta evaluó y autorizó este ciclo.'}</p>`:'';
+ return `<section class="card" data-n3-control><h3>Control del ciclo ${n3Ciclo(f)}</h3><dl>${n2Dato('Área solicitante',esc(S.data.areas?.[f.areaSolicitanteId]?.nombre||f.areaSolicitanteId||'Sin asignar'))}${n2Dato('Evaluación',evaluacion?n3PersonaFecha(evaluacion):'Sin registro')}${n2Dato('Autorización',a?estadoA+(a.ciclo?' · ciclo '+esc(a.ciclo):'')+' · '+n3PersonaFecha(a):'Sin registro')}${n2Dato('Documento de autorización',d?esc(d.tipo)+(d.numero?' N.° '+esc(d.numero):'')+(d.fecha?' del '+fmtD(d.fecha):'')+' '+n2EnlaceHtml(d.enlace):'Sin registro')}${n2Dato('Verificación técnica',v?(v.resultado==='resuelto'?'Resuelto':'No resuelto')+' · '+esc(v.observacion)+(v.ciclo?' · ciclo '+esc(v.ciclo):'')+' · '+n3PersonaFecha(v):'Sin registro')}</dl>${aviso}${c?`<p><b>${c.resultado==='conforme'?'Conforme':'No conforme'}</b> · ${esc(c.observacion)}${c.motivo?' · Motivo: '+esc(c.motivo):''}</p><p>Otorgada por: ${esc(S.data.personas?.[c.personaId]?.nombre||c.personaId)} (${esc(S.data.areas?.[c.areaId]?.nombre||c.areaId)}) · Registrada por: ${esc(who(c.u))}, ${n2Fecha(c.t)}</p><p>Respaldo registrado: ${e?esc(e.tipo==='acta'?'Acta':'Correo')+(e.numero?' N.° '+esc(e.numero):'')+' del '+fmtD(e.fecha)+' · '+n2EnlaceHtml(e.enlace)+(e.anulada?' · ANULADO':''):esc(c.evidenciaId)}</p><p class="hint">Se registra la referencia del respaldo; la app no comprueba su firma, autenticidad ni contenido.</p>`:''}${f.cierre?`<p>Cierre del ciclo ${f.cierre.ciclo} · ${n2Fecha(f.cierre.t)} · ${esc(who(f.cierre.u))}</p>`:''}</section>${n3AccionesHtml(f)}`;
 }
 const n3AreasOpts=()=>[['','Elige un área'],...areas().filter(a=>a.activa===true&&!a._del).map(a=>[a.id,a.nombre])];
 Object.assign(ACT,{
@@ -8812,7 +8891,7 @@ Object.assign(ACT,{
   {k:'enlace',l:'Enlace HTTPS',help:'Opcional si hay número. Hasta 500 caracteres; empieza con https://.'},
   {k:'fecha',l:'Fecha del documento',t:'date',help:'Obligatoria para documento identificado.'},
   {k:'motivo',l:'Motivo (obligatorio si no autoriza)',t:'textarea',full:true,help:'De 1 a 500 caracteres cuando se deniega. Una urgencia denegada queda abierta.'}
- ],(v,a)=>fallaAutorizarGuardar(id,v,a),{note:'Administración autoriza. Registrar un documento no comprueba sus facultades ni su autenticidad. La regularización se refiere solo al ciclo vigente.'});},
+ ],(v,a)=>fallaAutorizarGuardar(id,v,a),{note:'Administración autoriza. Registrar un documento no comprueba sus facultades ni su autenticidad. La regularización se refiere solo al ciclo vigente.'+n3AvisoMismaCuenta(S.data.fallas?.[id],'autorizar')});},
  fUrgente(id){exigirAdmin();const f=S.data.fallas?.[id];n3PermiteUrgente(f);n2Formulario(id,'Emitir OT urgente de Crítica',[
   {k:'motivo',l:'Motivo de urgencia',t:'textarea',req:true,full:true,help:'De 1 a 500 caracteres. Se atiende y se regulariza; una urgencia por ciclo.'},
   ...otProgramacionCampos(),
@@ -8836,7 +8915,7 @@ Object.assign(ACT,{
   {k:'observacion',l:'Observación técnica',t:'textarea',req:true,full:true,v:perdida?BAJA_OBSERVACION:'',help:'De 1 a 1 000 caracteres. Se guardan las OT revisadas y el ciclo.'},
   {k:'motivoInoperativo',l:'Motivo de resolución con bien inoperativo',t:'textarea',full:true,help:'Completa este campo si marcas Resuelto y algún bien sigue inoperativo.'},
   {k:'evidenciaId' ,l:'Referencia técnica (opcional)',t:'select',opts:[['','Sin referencia'],...Object.keys(S.data[`fallas/${id}/evidencias`]||{}).map(e=>[e,e])],help:'Solo evidencias del propio expediente.'}
- ],(v,a)=>fallaVerificarGuardar(id,v,a),{note:'Resuelto pasa a esperar la conformidad del área. Las OT y OS quedan de solo lectura.'});
+ ],(v,a)=>fallaVerificarGuardar(id,v,a),{note:'Resuelto pasa a esperar la conformidad del área. Las OT y OS quedan de solo lectura.'+n3AvisoMismaCuenta(f,'verificar')});
   const ajustar=()=>{
    const resuelto=$('#ff-resultado').value==='resuelto',obs=$('#ff-observacion'),motivo=$('#ff-motivoInoperativo');
    if(perdida&&resuelto)obs.value=BAJA_OBSERVACION;
@@ -8936,7 +9015,7 @@ document.addEventListener('submit',async e=>{ const f=e.target; const k=f.datase
     if(k==='g-olv'){ await AUTH.sendPasswordResetEmail(v('g-em')); gMsg('Listo: si el correo tiene cuenta, te llegará un mensaje en unos minutos (revisa también «Spam»).','ok'); }
   }catch(err){ gMsg(AUTH_ERR(err&&err.code)); }
   finally{ btn.disabled=false; } });
-async function salir(){ try{ await AUTH.signOut(); }catch(e){} try{ await FS.terminate(); await FS.clearPersistence(); }catch(e){} location.replace(location.pathname); }
+async function salir(){ borrarMarcasLectura();try{ await AUTH.signOut(); }catch(e){} try{ await FS.terminate(); await FS.clearPersistence(); }catch(e){} location.replace(location.pathname); }
 
 /* Adaptador de Firestore con la misma API que usaba la app.
    Cada escritura marca _m (hora del servidor) para la carga incremental; borrar deja una marca _del. */
@@ -8976,21 +9055,57 @@ const DBX = {
   })),
 };
 /* Carga acotada por permisos. Cada listener queda asociado a la sesión que lo abrió. */
-const maxM={};
 let rT=null;
 const renderPronto=()=>{clearTimeout(rT);rT=setTimeout(render,60);};
 function applyDocs(path,docs){
  const o={...(S.data[path]||{})};
  for(const d of docs){
-  const x=d.data(),m=x._m;
-  if(m?.toMillis)maxM[path]=Math.max(maxM[path]||0,m.toMillis());
+  const x=d.data();
   if(x._del)delete o[d.id];else{delete x._m;o[d.id]=x;}
  }
  S.data[path]=o;
 }
+// Las colecciones administrativas usan documentos con esquemas cerrados o escrituras sin _m.
+const COLECCIONES_SIN_MARCA=new Set(['usuarios','usuariosPublicos','usuariosPrivados','grupos','personasPrivadas','proveedoresContacto','proveedoresCuentas']);
+const MARGEN_LECTURA_FS=120000;
+const prefijoMarcasLectura=()=>`${puClaveCache()}:lectura-v1:`;
+const claveMarcaLectura=path=>prefijoMarcasLectura()+path;
+function borrarMarcasLectura(){
+ for(const clave of Object.keys(localStorage))if(clave.startsWith(prefijoMarcasLectura()))localStorage.removeItem(clave);
+}
+function leerMarcaLectura(path){
+ try{
+  const marca=JSON.parse(localStorage.getItem(claveMarcaLectura(path)));
+  // Una marca guardada sin margen puede haber omitido cambios en sesiones anteriores.
+  if(marca?.margen===MARGEN_LECTURA_FS&&marca.huella===puHuella({uid:S.me},S.puPerfil)&&marca.generacion===puMarcaPruebas&&Number.isSafeInteger(marca.desde)&&Array.isArray(marca.ids))return marca;
+ }catch(_){}
+ return null;
+}
+let barreraLectura;
+const ajustesLecturaFS=()=>FS._delegate?._getSettings?.();
+function obtenerBarreraLectura(){
+ if(!barreraLectura)barreraLectura=(async()=>{
+  // batchGet devuelve el readTime incluso cuando no hay un cambio en el documento de perfil.
+  // Se solicita antes de abrir las consultas y se guarda solo tras su confirmación.
+  const settings=ajustesLecturaFS(),usuario=AUTH.currentUser;
+  if(!settings||!usuario?.getIdToken)return null;
+  const database=`projects/${FS.app.options.projectId}/databases/(default)`;
+  const token=await usuario.getIdToken();
+  const res=await fetch(`${settings.ssl?'https':'http'}://${settings.host}/v1/${database}/documents:batchGet`,{
+   method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+   body:JSON.stringify({documents:[`${database}/documents/usuarios/${usuario.uid}`]}),signal:AbortSignal.timeout(4000)
+  });
+  if(!res.ok)return null;
+  const [lectura]=await res.json();
+  const desde=Date.parse(lectura?.readTime);
+  // _m corresponde a la solicitud y la escritura puede confirmarse después.
+  return Number.isFinite(desde)?desde-MARGEN_LECTURA_FS:null;
+ })().catch(error=>{console.warn('Confirmar hora de lectura',error.message);return null;});
+ return barreraLectura;
+}
 function puErrorCarga(path,token,err){
  if(subs[path]!==token)return;
- token.stop?.();delete subs[path];delete maxM[path];
+ token.stop?.();delete subs[path];localStorage.removeItem(claveMarcaLectura(path));
  if(path.startsWith('config/'))delete S.data.config?.[path.slice(7)];else S.data[path]={};S.loaded[path]='denegada';
  if(err?.code!=='permission-denied')toast('Se perdió la conexión con '+path+'.');
  if(path==='config/puPrivacidad')for(const col of ['personas','proveedores'])puEscucharCatalogo(col);
@@ -9036,40 +9151,107 @@ async function subscribeFS(path,completa=false){
  const token=()=>token.stop?.();
  subs[path]=token;S.loaded[path]=false;
  const col=FS.collection(path);
- // La sesión habilita lecturas cacheadas solo después de validar su alcance en el servidor.
- if(!S.puSesion||S.puCacheValida){
-  try{const cache=await col.get({source:'cache'});if(subs[path]===token)applyDocs(path,cache.docs);}catch(_){}
- }
+ const incremental=S.puSesion&&!!S.puPerfil&&!COLECCIONES_SIN_MARCA.has(path);
+ const huella=incremental?puHuella({uid:S.me},S.puPerfil):null;
+ const generacion=puMarcaPruebas;
+ const marca=incremental&&!completa&&S.puCacheValida&&(AMBIENTE!=='pruebas'||generacion!==undefined)?leerMarcaLectura(path):null;
+ const [barrera,cache]=await Promise.all([incremental?obtenerBarreraLectura():null,marca?col.get({source:'cache'}).catch(()=>null):null]);
  if(subs[path]!==token)return;
- const since=completa?0:Math.max(0,(maxM[path]||0)-120000);
- const q=since?col.where('_m','>',firebase.firestore.Timestamp.fromMillis(since)):col;
- token.stop=q.onSnapshot({includeMetadataChanges:true},snap=>{
-  if(subs[path]!==token||!puLee(path)||snap.metadata?.fromCache&&!S.puCacheValida)return;
-  const docs=S.loaded[path]===false?snap.docs:snap.docChanges().filter(c=>c.type!=='removed').map(c=>c.doc);
-  applyDocs(path,docs);
-  S.loaded[path]=true;
-  if(path==='usuarios'){S.usuarios=S.data.usuarios;if(S.view==='usuarios')puUltimosCambios();}
-  if(path==='usuariosPublicos')S.names=Object.fromEntries(Object.entries(S.data.usuariosPublicos).map(([id,d])=>[id,d.nombre]));
-  if(path==='proveedores')cuEscucharProveedores();
-  renderPronto();
- },err=>puErrorCarga(path,token,err));
+ const cachePorId=new Map(cache?.docs.map(d=>[d.id,d]));
+ const reutilizar=!!marca&&marca.ids.every(id=>cachePorId.has(id)&&!cachePorId.get(id).metadata?.hasPendingWrites);
+ let ids=new Set(reutilizar?marca.ids:[]);
+ if(reutilizar){S.data[path]={};applyDocs(path,[...ids].map(id=>cachePorId.get(id)));}
+ function escuchar(desde){
+  let confirmada=false;
+  const q=desde===null?col:col.where('_m','>=',firebase.firestore.Timestamp.fromMillis(desde));
+  token.stop=q.onSnapshot({includeMetadataChanges:true},snap=>{
+   if(subs[path]!==token||!puLee(path)||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
+   // La primera captura confirma el total o completa la copia existente con todos los cambios.
+   // Repetir la captura de la consulta cubre escrituras propias pendientes que ya se confirmaron.
+   if(!confirmada&&desde===null){S.data[path]={};ids=new Set();}
+   if(desde===null&&confirmada)for(const c of snap.docChanges())if(c.type==='removed'){
+    ids.delete(c.doc.id);delete S.data[path]?.[c.doc.id];
+   }
+   applyDocs(path,snap.docs);
+   for(const d of snap.docs)ids.add(d.id);
+   const siguiente=barrera===null?desde:Math.max(barrera,desde??0);
+   if(incremental&&siguiente!==null){
+    try{localStorage.setItem(claveMarcaLectura(path),JSON.stringify({huella,generacion,desde:siguiente,ids:[...ids],margen:MARGEN_LECTURA_FS}));}catch(_){}
+   }
+   S.loaded[path]=true;
+   if(path==='usuarios'){S.usuarios=S.data.usuarios;if(S.view==='usuarios')puUltimosCambios();}
+   if(path==='usuariosPublicos')S.names=Object.fromEntries(Object.entries(S.data.usuariosPublicos).map(([id,d])=>[id,d.nombre]));
+   if(path==='proveedores')cuEscucharProveedores();
+   renderPronto();
+   if(!confirmada&&incremental&&desde===null&&siguiente!==null){
+    token.stop();escuchar(siguiente);
+   }
+   confirmada=true;
+  },err=>puErrorCarga(path,token,err));
+ }
+ escuchar(reutilizar?marca.desde:null);
 }
-function puEscucharConfig(id){
- const path='config/'+id;
- if(subs[path]||!puLee(path,true)||S.loaded[path]==='denegada')return;
- const token=()=>token.stop?.();subs[path]=token;S.loaded[path]=false;
+function puEscucharConfig(id, demora=500){
+ const path='config/'+id,zonas=path===Z1_RUTA;
+ if(!FS||subs[path]||!puLee(path,true)||S.loaded[path]==='denegada')return;
+ const token=()=>{clearTimeout(token.reintento);token.stop?.();};
+ subs[path]=token;
+ // La geometría es opcional para abrir la pantalla, pero debe estar confirmada para sellar o exportar.
+ if(!zonas||S.loaded[path]!==true)S.loaded[path]=zonas?'pendiente':false;
  token.stop=FS.doc(path).onSnapshot({includeMetadataChanges:true},s=>{
-  if(subs[path]!==token||!puLee(path,true)||s.metadata?.fromCache&&!S.puCacheValida)return;
+  if(subs[path]!==token||token.reintento||!puLee(path,true))return;
+  if(zonas&&s.metadata?.fromCache){
+   if(S.loaded[path]===true){
+    S.loaded[path]='pendiente';
+    p4ActualizarZonificacion();
+   }
+   return;
+  }
+  if(zonas&&s.metadata?.hasPendingWrites||s.metadata?.fromCache&&!S.puCacheValida)return;
   const cfg=colObj('config'),d=s.exists?s.data():null;
-  if(d&&!d._del)cfg[id]=limpiarDocumento(d);else delete cfg[id];
+  const valor=d&&!d._del?limpiarDocumento(d):undefined;
+  if(zonas){
+   demora=500;
+   if(S.loaded[path]===true&&puMismo(cfg[id],valor))return;
+  }
+  if(valor)cfg[id]=valor;else delete cfg[id];
   S.loaded[path]=true;
- if(id==='puPrivacidad')puSuscripciones();
+  if(zonas){p4ActualizarZonificacion();return;}
+  if(id==='puPrivacidad')puSuscripciones();
   renderPronto();
- },err=>puErrorCarga(path,token,err));
+ },err=>{
+  if(!zonas){puErrorCarga(path,token,err);return;}
+  if(subs[path]!==token||token.reintento)return;
+  token();
+  const vigente=S.loaded[path]===true;
+  if(['unavailable','deadline-exceeded','aborted','resource-exhausted','internal','unknown','cancelled'].includes(err?.code)){
+   S.loaded[path]='pendiente';
+   // El SDK reconecta su escucha. Si el callback de error la terminó, se abre otra con demora gradual.
+   token.reintento=setTimeout(()=>{
+    if(subs[path]!==token)return;
+    delete subs[path];
+    puEscucharConfig(id,Math.min(demora*2,30000));
+   },demora);
+  }else{
+   delete subs[path];
+   delete S.data.config?.[id];
+   S.loaded[path]='denegada';
+  }
+  if(vigente)p4ActualizarZonificacion();
+ });
+}
+function p4ActualizarZonificacion(){
+ for(const pop of document.querySelectorAll('.ui4-esp-pop:not([hidden])')){
+  if(!pop.closest('dialog:not([open])'))pop._p4ActualizarZonas?.();
+ }
+ for(const select of document.querySelectorAll('select[data-ui4-esp="1"]'))select._ui4SyncEsp?.();
+ // El filtro de Incidencias está en #main y se actualiza arriba en su sitio.
+ if(['patrimonio','inventario'].includes(PU_VISTAS[S.view]))renderPronto();
 }
 function puSuscripciones(){
  if(S.puAnterior){subscribeFS('usuarios');subscribeFS('grupos');return;}
  if(!S.puPerfil?.activo)return;
+ if(AMBIENTE==='pruebas'&&ajustesLecturaFS()&&puMarcaPruebas===undefined)return;
  const cols=[...COLS,...PU_COMPARTIDAS,'llaves','cerraduras',...C1_COLS,...E2_COLS,...CU_COLECCIONES];
  if(S.admin&&['usuarios','inventario'].includes(S.view))cols.push('usuarios');
  if(S.admin&&S.view==='usuarios')cols.push('grupos','usuariosPrivados');
@@ -9080,21 +9262,61 @@ function puSuscripciones(){
  puSuscripcionesConfig();
 }
 function puSuscripcionesConfig(){
- if(S.view==='inventario'&&puNivel('patrimonio')>0)puEscucharConfig('zonificacion');
  const vista=PU_VISTAS[S.view],comunes=S.view==='resumen'?['requisitosProveedores','avisos']:['listas','listasInactivas','requisitosProveedores','avisos'];
  for(const [id,mods]of Object.entries(PU_CONFIG)){
-  if(id==='puPrivacidad'?S.view==='usuarios'||!S.admin:comunes.includes(id)||mods.includes(vista)||vista==='administracion'&&S.view!=='usuarios')puEscucharConfig(id);
+  if(id==='puPrivacidad'?S.view==='usuarios'||!S.admin:id==='zonificacion'||comunes.includes(id)||mods.includes(vista)||vista==='administracion'&&S.view!=='usuarios')puEscucharConfig(id);
  }
 }
 function puLimpiarSesion(){
- for(const [p,f]of Object.entries(subs)){f();delete subs[p];delete maxM[p];}
+ for(const [p,f]of Object.entries(subs)){f();delete subs[p];}
+ barreraLectura=null;borrarMarcasLectura();
+ puVaciadoOff?.();puVaciadoOff=null;puMarcaPruebas=undefined;
  for(const k of Object.keys(S.data))S.data[k]={};
  S.loaded={};S.usuarios={};S.names={};S.puPerfil=null;S.puAnterior=false;S.admin=false;S.readonly=true;S.puCacheValida=false;
  UI_NAV.snapshots.clear();UI_NAV.filas.clear();UI_NAV.recientes.clear();UI_FILAS.clear();S.puHistorial={};S.puUltimos={};S.puEditor=null;S.puSeleccion=null;S.puInvitacion=null;S.puCorte=null;S.sel=null;
+ try{sessionStorage.removeItem(CLAVE_PANTALLAS_UI);}catch(_){}
  closeBien();if($('#modal').open)$('#modal').close();
  $('#modal').innerHTML='';$('#main').innerHTML='';$('#sidebar').innerHTML='';$('#umenu')?.remove();
 }
 const puClaveCache=()=>`cb-pu-cache-${FB_CONFIG.projectId}`;
+const MARCA_CARGA_PRUEBAS='listasInactivas',campoCargaPruebas='_cargaPruebas';
+const claveVaciadoPruebas=()=>`${puClaveCache()}:vaciado`;
+let puVaciadoOff,puMarcaPruebas;
+function puObservarVaciado(iniciar){
+ if(AMBIENTE!=='pruebas'||!S.puPerfil||!ajustesLecturaFS()){iniciar();return;}
+ if(puVaciadoOff){if(puMarcaPruebas!==undefined)iniciar();return;}
+ // Este documento de configuración admite la lectura de todos los perfiles activos.
+ puVaciadoOff=FS.doc('config/'+MARCA_CARGA_PRUEBAS).onSnapshot({includeMetadataChanges:true},s=>{
+  if(s.metadata?.fromCache||s.metadata?.hasPendingWrites)return;
+  const marca=s.data()?.[campoCargaPruebas];
+  if(puMarcaPruebas===undefined){
+   puMarcaPruebas=marca||localStorage.getItem(claveVaciadoPruebas())||'';
+   if(marca&&localStorage.getItem(claveVaciadoPruebas())!==marca){
+    borrarMarcasLectura();localStorage.setItem(claveVaciadoPruebas(),marca);
+   }
+   iniciar();return;
+  }
+  if(marca&&marca!==puMarcaPruebas){
+   localStorage.setItem(claveVaciadoPruebas(),marca);borrarMarcasLectura();location.reload();
+  }
+ },error=>{
+  console.error('Comprobar vaciado en Pruebas',error);
+  if(puMarcaPruebas===undefined){borrarMarcasLectura();puMarcaPruebas='';iniciar();}
+ });
+}
+async function anunciarVaciadoPruebas(){
+ if(!S.puPerfil||!ajustesLecturaFS())return false;
+ const anterior=puMarcaPruebas,marca=uid();
+ puMarcaPruebas=marca;
+ try{
+  exigirProyectoPruebas();
+  await FS.doc('config/'+MARCA_CARGA_PRUEBAS).set({[campoCargaPruebas]:marca,_m:TS()},{merge:true});
+  localStorage.setItem(claveVaciadoPruebas(),marca);
+  return true;
+ }catch(error){
+  puMarcaPruebas=anterior;console.error('Anunciar vaciado en Pruebas',error);return false;
+ }
+}
 function puHuella(u,p){return JSON.stringify([u.uid,p.grupoId,p.activo,Object.keys(PU_MODULOS).map(m=>p.permisos?.[m]||0)]);}
 let puSaliendo=false;
 async function puReiniciarCache(){
@@ -9112,7 +9334,10 @@ function puObservarUsuario(u){
  let confirmandoPrimerAcceso=false;
  const cargarCatalogo=()=>{
   if(puSaliendo||AUTH.currentUser?.uid!==u.uid)return;
-  puSuscripciones();userMenu();render();
+  puObservarVaciado(()=>{
+   if(puSaliendo||AUTH.currentUser?.uid!==u.uid)return;
+   puSuscripciones();gate('');userMenu();render();
+  });
  };
  puPerfilOff=ref.onSnapshot({includeMetadataChanges:true},snap=>{
   if(puSaliendo||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
@@ -9129,7 +9354,8 @@ function puObservarUsuario(u){
   S.puCacheValida=!!perfil.grupoId&&cache===huella;
   if(perfil.grupoId)localStorage.setItem(puClaveCache(),huella);
   document.body.classList.toggle('readonly',S.readonly);
-  DB=DBX;S.mode='db';gate('');
+  DB=DBX;S.mode='db';
+  if(AMBIENTE!=='pruebas'||anterior||!ajustesLecturaFS())gate('');
   if(anterior&&S.view!=='usuarios')puEntrar('usuarios');
   if(perfil.estado!=='invitado'||perfil.primerAcceso){cargarCatalogo();return;}
   if(confirmandoPrimerAcceso)return;
@@ -9171,6 +9397,20 @@ function exigirProyectoPruebas(){
 }
 const rutaRespaldoPruebas=p=>PATH_OK(p)||['consumibles','depositos','existencias','movConsumibles','secConsumibles','movBienes','secMovBienes'].includes(p);
 const rutaTomaOmitida=(p,ids)=>ids.has(/^tomas\/([^/]+)(?:\/|$)/.exec(p)?.[1]);
+function quitarMarcaCargaPruebas(config){
+ const doc=config?.[MARCA_CARGA_PRUEBAS];
+ if(!doc||!Object.hasOwn(doc,campoCargaPruebas))return;
+ const datos={...doc};delete datos[campoCargaPruebas];
+ if(Object.keys(datos).some(k=>k!=='_m'))config[MARCA_CARGA_PRUEBAS]=datos;
+ else delete config[MARCA_CARGA_PRUEBAS];
+}
+function datosCargaPruebas(path,d){
+ const x={...d};delete x._m;
+ const col=path.split('/')[0];
+ const tiempos=['fallas','llaves','cerraduras','consumibles','depositos','existencias','movConsumibles','secConsumibles','movBienes','secMovBienes'].includes(col)
+  ||path==='config/llavesRotulos'||path.startsWith(Z1_HIST+'/');
+ return cuTipos(path,ceTipos(path,n5TiposNuevos(path,tiempos?n2RestaurarTiempos(x):x)));
+}
 function prepararRespaldoPruebas(j){
   exigirProyectoPruebas();
   if(j?.app!=='control-bienes'||j.v!==1||!j.colecciones||Array.isArray(j.colecciones)||typeof j.colecciones!=='object')throw new Error('No es un respaldo completo de Control de Bienes.');
@@ -9178,6 +9418,7 @@ function prepararRespaldoPruebas(j){
   const tomasOmitidas=new Set(Object.entries(colecciones.tomas||{}).filter(([,t])=>tomaPorCRRetirada(t)).map(([id])=>id));
   const omitidas=[];
   if(colecciones.config)delete colecciones.config.puPrivacidad;
+  quitarMarcaCargaPruebas(colecciones.config);
   for(const [p,docs]of Object.entries(colecciones)){
     if(rutaTomaOmitida(p,tomasOmitidas)){
       if(!docs||typeof docs!=='object'||Array.isArray(docs))throw new Error('Colección no válida: '+p);
@@ -9192,9 +9433,7 @@ function prepararRespaldoPruebas(j){
         omitidas.push({ruta:p+'/'+id,nombre:d.nombre});
         delete docs[id];continue;
       }
-      const x={...d};delete x._m;
-      if(p==='config'&&id==='puPrivacidad')continue;
-      try{items.push([p+'/'+id,p==='fallas'||p.startsWith('fallas/')||p==='llaves'||p.startsWith('llaves/')||p==='config'&&id==='llavesRotulos'||p===Z1_HIST?n2RestaurarTiempos(x):cuTipos(p+'/'+id,ceTipos(p+'/'+id,x))]);}catch(e){console.error('Validar respaldo de incidencia',p+'/'+id,e);throw new Error('Motivo: fecha de servidor no válida en '+p+'/'+id+'. '+e.message);}
+      try{items.push([p+'/'+id,datosCargaPruebas(p+'/'+id,d)]);}catch(e){console.error(p==='fallas'||p.startsWith('fallas/')?'Validar respaldo de incidencia':'Validar respaldo',p+'/'+id,e);throw new Error('Motivo: fecha de servidor no válida en '+p+'/'+id+'. '+e.message);}
     }
     cantidades[p]=Object.keys(docs).length;
   }
@@ -9207,8 +9446,16 @@ function prepararRespaldoPruebas(j){
     if(!Number.isSafeInteger(zonas.v)||zonas.v<1||Object.keys(historia).length!==zonas.v
       ||Object.keys(historia).some((v,i)=>v!==String(i+1)||!historia[v].t))throw new Error('Motivo: faltan versiones en el historial de zonificación.');
   }else if(Object.keys(historia).length)throw new Error('Motivo: falta la configuración de zonificación del historial.');
-  for(const id of Object.keys(colecciones.tomas)){
+  for(const [id,toma] of Object.entries(colecciones.tomas)){
     requerir(`tomas/${id}/conteos`);
+    if(i27Modo(toma)){
+      const ruta=`tomas/${id}/ambientes`;requerir(ruta);
+      const ids=toma.ambienteIds;
+      if(!Array.isArray(ids)||ids.some(x=>typeof x!=='string'||!x)||new Set(ids).size!==ids.length)throw new Error('ambienteIds no es válido en tomas/'+id+'.');
+      const faltantes=ids.filter(x=>!Object.hasOwn(colecciones[ruta],x));
+      const sobrantes=Object.keys(colecciones[ruta]).filter(x=>!ids.includes(x));
+      if(faltantes.length||sobrantes.length)throw new Error(`${ruta} difiere de ambienteIds. Faltan: ${faltantes.join(', ')||'ninguno'}. Sobran: ${sobrantes.join(', ')||'ninguno'}.`);
+    }
   }
   for(const c of ['registrosContables','informesInventario'])for(const id of Object.keys(j.colecciones[c]))requerir(`${c}/${id}/partes`);
   const D=colecciones;
@@ -9229,12 +9476,14 @@ async function leerRespaldoPruebas(archivo){
   prepararRespaldoPruebas(j);return j;
 }
 async function documentosPruebas(tomasOmitidas=new Set()){
-  exigirProyectoPruebas();const rutas=new Set(),historicas=new Set(tomasOmitidas);
+  exigirProyectoPruebas();const rutas=new Set(),historicas=new Set(tomasOmitidas),subcolecciones=[];
   for(const c of [...COLS,...CU_COLECCIONES,'personasPrivadas','proveedoresContacto','proveedoresCuentas','llaves','cerraduras','consumibles','depositos','existencias','movConsumibles','secConsumibles','movBienes','secMovBienes']){
     const snap=await FS.collection(c).get({source:'server'});
     for(const d of snap.docs){
       if(c==='tomas'&&tomaPorCRRetirada(d.data()))historicas.add(d.id);
       if(d.ref.path!=='config/puPrivacidad'&&!rutaTomaOmitida(d.ref.path,historicas))rutas.add(d.ref.path);
+      if(c==='tomas'&&!historicas.has(d.id))subcolecciones.push(`${d.ref.path}/ambientes`);
+      if(c==='fallas')subcolecciones.push(`${d.ref.path}/cotizaciones`);
     }
   }
   const zonas=await FS.collection(Z1_HIST).get({source:'server'});
@@ -9244,38 +9493,105 @@ async function documentosPruebas(tomasOmitidas=new Set()){
     const snap=await FS.collectionGroup(grupo).get({source:'server'});
     for(const d of snap.docs)if(rutaRespaldoPruebas(d.ref.parent.path)&&!rutaTomaOmitida(d.ref.path,historicas))rutas.add(d.ref.path);
   }
-  return [...rutas];
+  for(const p of subcolecciones){
+    const snap=await FS.collection(p).get({source:'server'});
+    for(const d of snap.docs)rutas.add(d.ref.path);
+  }
+  // Si se interrumpe el vaciado, la siguiente ejecución aún puede localizar los hijos por su padre.
+  return [...rutas].sort((a,b)=>b.split('/').length-a.split('/').length);
 }
-async function lotePruebas(items,borrar,onProg){
+function planCargaPruebas(items){
+  const porNivel=[...items].sort(([a],[b])=>a.split('/').length-b.split('/').length);
+  const llaves=new Map(items.filter(([p])=>/^llaves\/[^/]+$/.test(p)));
+  const normales=[],familias=new Map(),historiales=[];
+  for(const item of porNivel){
+    const [p,d]=item,[col,id,sub,mov]=p.split('/');
+    if(col!=='llaves'&&col!=='cerraduras'){normales.push(item);continue;}
+    const llave=llaves.get('llaves/'+id);
+    if(sub==='movimientos'&&mov!==`MOV-${llave?.nMov}`){historiales.push(item);continue;}
+    const base=(col==='llaves'?llave?.base:d.base)||d.cerraduraId||id;
+    if(!familias.has(base))familias.set(base,[]);
+    familias.get(base).push(item);
+  }
+  // Las reglas consultan los documentos ligados en la misma escritura. Conserva
+  // la familia y su último movimiento juntos, con los sellos históricos del archivo.
+  for(const [base,familia] of familias)if(familia.length>500){
+    throw new Error('Motivo: la familia de llaves '+base+' supera 500 documentos ligados en un lote.');
+  }
+  return {normales,familias:[...familias.values()],historiales};
+}
+async function lotePruebas({normales,familias=[],historiales=[]},borrar,onProg){
+  const total=normales.length+familias.reduce((n,f)=>n+f.length,0)+historiales.length;
   let done=0;
-  for(let i=0;i<items.length;i+=400){
-    exigirProyectoPruebas();const parte=items.slice(i,i+400),b=FS.batch();
-    for(const [p,d]of parte){if(borrar)b.delete(FS.doc(p));else b.set(FS.doc(p),n2Metadatos(p,/^(fallas|llaves)\//.test(p)||p==='config/llavesRotulos'||p.startsWith(Z1_HIST+'/')?n2RestaurarTiempos(d):d));}
+  const confirmar=async (parte,divisible=true)=>{
+    exigirProyectoPruebas();const b=FS.batch();
+    for(const [p,d]of parte){if(borrar)b.delete(FS.doc(p));else b.set(FS.doc(p),n2Metadatos(p,d));}
     try{await b.commit();}catch(e){
+      // Un lote heterogéneo puede agotar el presupuesto de evaluación de las reglas.
+      if(divisible&&parte.length>1&&e.code==='permission-denied'&&/maximum of 1000 expressions/i.test(e.message)){
+        const mitad=Math.ceil(parte.length/2);
+        await confirmar(parte.slice(0,mitad));await confirmar(parte.slice(mitad));return;
+      }
       const motivo=`${borrar?'Vaciar':'Cargar'} lote: ${parte.map(([p])=>p).join(', ')}. ${e.message||e}`;
       console.error('Carga de pruebas',motivo,e);throw new Error(motivo);
     }
-    done+=parte.length;onProg?.(done,items.length,borrar?'Vaciando':'Cargando');
-  }
+    done+=parte.length;onProg?.(done,total,borrar?'Vaciando':'Cargando');
+  };
+  for(let i=0;i<normales.length;i+=400)await confirmar(normales.slice(i,i+400));
+  for(const familia of familias)await confirmar(familia,false);
+  for(let i=0;i<historiales.length;i+=400)await confirmar(historiales.slice(i,i+400));
+}
+function mismoValorRespaldo(a,b){
+  if(Object.is(a,b))return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Object.getPrototypeOf(a)!==Object.getPrototypeOf(b))return false;
+  if(a instanceof firebase.firestore.Timestamp)return a.isEqual(b);
+  if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>mismoValorRespaldo(v,b[i]));
+  if(Object.getPrototypeOf(a)!==Object.prototype)return typeof a.isEqual==='function'&&a.isEqual(b);
+  const claves=Object.keys(a);
+  return claves.length===Object.keys(b).length&&claves.every(k=>Object.hasOwn(b,k)&&mismoValorRespaldo(a[k],b[k]));
 }
 async function cargarRespaldoPruebas(j,{confirmacion='',confirmacionIntegridad='',vaciar=true,onProg}={}){
   exigirProyectoPruebas();if(confirmacion!=='PRUEBAS')throw new Error('Escribe PRUEBAS para confirmar.');
   const r=prepararRespaldoPruebas(j);
   if(r.integridad.length&&confirmacionIntegridad!=='CARGAR CON DIFERENCIAS')throw new Error('Motivo: el respaldo tiene diferencias de integridad; revísalas y confirma expresamente antes de cargar.');
+  const plan=planCargaPruebas(r.items);
+  let vaciadoIniciado=false,anunciado=false;
   try{
     await FS.doc('config/puPrivacidad').delete();
-    if(vaciar)await lotePruebas((await documentosPruebas(r.tomasOmitidas)).map(p=>[p]),true,onProg);
-    await lotePruebas(r.items,false,onProg);
-    const resultado=[];
+    if(vaciar){
+      const rutas=await documentosPruebas(r.tomasOmitidas);
+      vaciadoIniciado=true;
+      await lotePruebas({normales:rutas.map(p=>[p])},true,onProg);
+    }
+    await lotePruebas(plan,false,onProg);
+    const resultado=[],escrituras=new Map(r.items);
+    let zonificacion;
     for(const [p,esperados]of Object.entries(r.cantidades)){
-      exigirProyectoPruebas();const snap=await FS.collection(p).get({source:'server'}),ids=new Set(snap.docs.map(d=>d.id));
-      if(p==='config')ids.delete('puPrivacidad');
-      if(p==='tomas')for(const d of snap.docs)if(r.tomasOmitidas.has(d.id)||tomaPorCRRetirada(d.data()))ids.delete(d.id);
-      const escritos=Object.keys(r.colecciones[p]).filter(id=>ids.has(id)).length;
-      resultado.push({coleccion:p,esperados,escritos,existentes:ids.size,ok:escritos===esperados&&(!vaciar||ids.size===esperados)});
+      exigirProyectoPruebas();const snap=await FS.collection(p).get({source:'server'}),docs=new Map(snap.docs.map(d=>[d.id,d.data()]));
+      if(p==='config'){
+        docs.delete('puPrivacidad');
+        if(docs.has('zonificacion'))zonificacion=limpiarDocumento(docs.get('zonificacion'));
+        if(docs.has(MARCA_CARGA_PRUEBAS)){
+          const config=Object.fromEntries(docs);quitarMarcaCargaPruebas(config);
+          if(config[MARCA_CARGA_PRUEBAS])docs.set(MARCA_CARGA_PRUEBAS,config[MARCA_CARGA_PRUEBAS]);else docs.delete(MARCA_CARGA_PRUEBAS);
+        }
+      }
+      if(p==='tomas')for(const [id,d] of docs)if(r.tomasOmitidas.has(id)||tomaPorCRRetirada(d))docs.delete(id);
+      const diferencias=[];
+      let escritos=0;
+      for(const id of Object.keys(r.colecciones[p])){
+        const ruta=p+'/'+id;
+        if(!docs.has(id)){diferencias.push({ruta,motivo:'Falta el registro.'});continue;}
+        escritos++;
+        const actual=docs.get(id);delete actual._m;
+        if(!mismoValorRespaldo(escrituras.get(ruta),actual))diferencias.push({ruta,motivo:'El contenido o el tipo de un campo difiere del respaldo.'});
+      }
+      if(vaciar)for(const id of docs.keys())if(!Object.hasOwn(r.colecciones[p],id))diferencias.push({ruta:p+'/'+id,motivo:'Sobra el registro.'});
+      resultado.push({coleccion:p,esperados,escritos,existentes:docs.size,diferencias,ok:!diferencias.length});
     }
     const revision=await puRevisarTraslado();
     if(!revision.plan.length)await FS.doc('config/puPrivacidad').set(revision.indice);
+    if(vaciadoIniciado)anunciado=await anunciarVaciadoPruebas();
     // Invalida la caché incremental de esta pestaña; no conserva fichas borradas.
     const colecciones=new Set([...COLS,...PU_COMPARTIDAS,...CU_COLECCIONES,...C1_COLS,...E2_COLS,'llaves','cerraduras']);
     const configs=new Set(Object.keys(PU_CONFIG));
@@ -9283,9 +9599,11 @@ async function cargarRespaldoPruebas(j,{confirmacion='',confirmacionIntegridad='
       if(p.startsWith('config/'))configs.add(p.slice(7));else colecciones.add(p);
       subs[p]();delete subs[p];
     }
-    for(const p of Object.keys(maxM))delete maxM[p];
+    barreraLectura=null;borrarMarcasLectura();
     S.loaded={};S.data=Object.fromEntries([...colecciones].map(c=>[c,{}]));
-    for(const c of colecciones)if(c!=='config'&&puLee(c)){S.loaded[c]=false;subscribeFS(c);}
+    if(zonificacion&&!zonificacion._del)S.data.config.zonificacion=zonificacion;
+    S.loaded[Z1_RUTA]=true;
+    for(const c of colecciones)if(c!=='config'&&puLee(c)){S.loaded[c]=false;subscribeFS(c,true);}
     for(const id of configs)if(puLee('config/'+id,true))puEscucharConfig(id);
     let pendientesRecarga=Object.keys(S.loaded).filter(c=>!S.loaded[c]);
     let ultimoAvance=performance.now();
@@ -9298,8 +9616,13 @@ async function cargarRespaldoPruebas(j,{confirmacion='',confirmacionIntegridad='
       pendientesRecarga=restantes;
     }
     resultado.trasladoPendiente=revision.plan.length>0;
+    resultado.avisarEquipos=vaciadoIniciado&&!anunciado;
     return resultado;
-  }catch(e){console.error('Carga de pruebas',e);throw new Error('Motivo: '+e.message);}
+  }catch(e){
+    if(vaciadoIniciado&&!anunciado)anunciado=await anunciarVaciadoPruebas();
+    console.error('Carga de pruebas',e);
+    throw new Error('Motivo: '+e.message+(vaciadoIniciado&&!anunciado?' En los demás equipos, sal y vuelve a entrar para actualizar los datos.':''));
+  }
 }
 function cargarPruebasModal(){
   exigirProyectoPruebas();
@@ -9308,7 +9631,7 @@ function cargarPruebasModal(){
     const omitidas=r.omitidas.length?`<p><b>Tomas y subcolecciones omitidas (modo retirado)</b></p><ul>${r.omitidas.map(x=>`<li>${esc(x.ruta)}${x.nombre?' · '+esc(x.nombre):''}${x.cantidad===undefined?'':': '+x.cantidad+(x.cantidad===1?' documento':' documentos')}</li>`).join('')}</ul>`:'';
     setTimeout(()=>openForm({title:'Confirmar carga en pruebas',wide:true,note:`${r.integridad.length?`<p class="warn"><b>Diferencias de integridad (${r.integridad.length})</b></p><ul>${r.integridad.map(x=>`<li>${esc(x.ruta)}: ${esc(x.motivo)}</li>`).join('')}</ul>`:''}${r.avisos.length?`<ul>${r.avisos.map(x=>`<li>${esc(x.registro||x.ruta)} · ${esc(x.motivo)}</li>`).join('')}</ul>`:''}<b>${r.total} documentos</b><ul>${Object.entries(r.cantidades).map(([p,n])=>`<li>${esc(p)}: <b>${n}</b></li>`).join('')}</ul>${omitidas}<p>Vaciar conserva las cuentas de usuarios y las tomas retiradas. Elimina los demás datos actuales del modelo de pruebas y sus subcolecciones. Si falla, corrige el motivo y vuelve a cargar el respaldo.</p>`,fields:[...(r.integridad.length?[{k:'confirmacionIntegridad',l:'Tras revisar las diferencias, escribe CARGAR CON DIFERENCIAS',req:true,full:true,help:'Esta confirmación acepta las diferencias indicadas; no las corrige.'}]:[]),{k:'vaciar',l:'Vaciar antes los datos de pruebas',t:'checks',opts:[['si','Vaciar antes los datos de pruebas']],v:['si'],full:true},{k:'confirmacion',l:'Escribe PRUEBAS para confirmar',req:true,full:true}],ok:'Cargar en pruebas',danger:true,submit:async w=>{
       const resultado=await cargarRespaldoPruebas(j,{confirmacion:w.confirmacion,confirmacionIntegridad:w.confirmacionIntegridad||'',vaciar:w.vaciar.includes('si'),onProg:(d,t,f)=>modalProgress(`${f}: ${d} de ${t} documentos…`)});
-      setTimeout(()=>openForm({title:'Resultado de la carga en pruebas',wide:true,note:`<p>${resultado.every(x=>x.ok)?'Cantidades verificadas: coinciden con el archivo.':'Hay diferencias; revisa las cantidades.'}</p>${resultado.trasladoPendiente?'<p>Abre Usuarios y grupos y completa el traslado de datos sensibles con su respaldo. Los catálogos compartidos se habilitarán después de verificar la copia.</p>':''}<ul>${resultado.map(x=>`<li>${esc(x.coleccion)}: ${x.escritos}/${x.esperados} del archivo · ${x.existentes} en pruebas · ${x.ok?'OK':'DIFERENCIA'}</li>`).join('')}</ul>`,fields:[],ok:'Listo',submit:async()=>{}}),30);
+      setTimeout(()=>openForm({title:'Resultado de la carga en pruebas',wide:true,note:`<p>${resultado.every(x=>x.ok)?'Cantidades verificadas: coinciden con el archivo. También coinciden el contenido y los tipos.':'Hay diferencias; revisa los registros indicados.'}</p>${resultado.avisarEquipos?'<p>En los demás equipos, sal y vuelve a entrar para actualizar los datos.</p>':''}${resultado.trasladoPendiente?'<p>Abre Usuarios y grupos y completa el traslado de datos sensibles con su respaldo. Los catálogos compartidos se habilitarán después de verificar la copia.</p>':''}<ul>${resultado.map(x=>`<li>${esc(x.coleccion)}: ${x.escritos}/${x.esperados} del archivo · ${x.existentes} en pruebas · ${x.ok?'OK':'DIFERENCIA'}${x.diferencias?.length?`<ul>${x.diferencias.map(d=>`<li>${esc(d.ruta)} · ${esc(d.motivo)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>`,fields:[],ok:'Listo',submit:async()=>{}}),30);
     }}),30);return {keep:true};
   }});
 }
@@ -9385,10 +9708,10 @@ async function leerCR(path){
  const snap=FS?await FS.doc(path).get({source:'server'}):await DB.doc(path).get();
  return snap.exists&&!snap.data()._del?limpiarDocumento(snap.data()):null;
 }
-async function coleccionCR(path){
+async function coleccionCR(path,{actualizar=true}={}){
  if(!puLee(path))return {};
  if(!DB)return structuredClone(colObj(path));
- const snap=await FS.collection(path).get({source:'server'}),out={};for(const d of snap.docs)if(!d.data()._del)out[d.id]=limpiarDocumento(d.data());S.data[path]=out;return out;
+ const snap=await FS.collection(path).get({source:'server'}),out={};for(const d of snap.docs)if(!d.data()._del)out[d.id]=limpiarDocumento(d.data());if(actualizar)S.data[path]=out;return out;
 }
 async function refrescarTomaCR(tid){
  if(!DB)return {id:tid,...S.data.tomas[tid]};
@@ -9645,6 +9968,165 @@ function exValidarAccion(a,b,accion,docs){
 /* ---------- Pantallas del expediente ---------- */
 function exEsperaHtml(f){const e=f.espera;if(!e)return '';const ev=e.evidenciaId?exEvidencias(f.id)[e.evidenciaId]:null;
  return `<section class="banner ex-espera" data-ex-espera role="status"><div style="flex:1;min-width:260px"><b>En espera desde ${esc(n2Fecha(e.t))}</b><div>Motivo: ${esc(e.motivo)} · revisar el ${esc(fmtD(e.revisar))}${daysFrom(e.revisar)<0?' <b class="v3-vencido">(revisión vencida)</b>':''}</div><small>Lo puso ${esc(who(e.u))}${ev?' · sustento: '+esc(e.evidenciaId+' '+(ev.numero||ev.descripcion||'')):''}. Mientras siga en espera no se emiten OT ni OS. El plazo de solución sigue corriendo.</small></div></section>`;}
+
+const CORREO_MOTIVOS={primera:'Primera respuesta',seguimiento:'Seguimiento',conformidad:'Solicitud de conformidad',
+ cierre:'Cierre',cotizacion:'Solicitud de cotización',orden:'Comunicación de la orden'};
+const CORREO_MAX_ENLACE=2000;
+function correoContexto(origen,id){
+ if(S.readonly)return null;
+ const incidencia=f=>f&&!f._del&&(!f.clase||f.clase==='incidencia');
+ if(origen==='ot'||origen==='ordenCompra'){
+  const esOT=origen==='ot';
+  if(puNivel(esOT?'mantenimiento':'compras')!==3)return null;
+  const orden=S.data[esOT?'mantenimientos':'ordenesCompra']?.[id];
+  if(!orden||orden._del||(esOT?orden.estado!=='programado':orden.estado!=='aprobada'||!['OC','OS'].includes(orden.clase)))return null;
+  const ot=esOT?orden:puNivel('mantenimiento')>0?S.data.mantenimientos?.[orden.mantenimientoId]:null;
+  let fid=orden.fallaId||ot?.fallaId;
+  if(!fid&&puNivel('incidencias')>0&&(esOT||orden.clase==='OS')){
+   const otId=esOT?id:orden.mantenimientoId;
+   const vinculadas=fallas().filter(f=>incidencia(f)&&(!esOT&&f.osIds?.includes(id)||otId&&fallaOTIds(f).includes(otId)));
+   if(vinculadas.length===1)fid=vinculadas[0].id;
+  }
+  return {origen,id,orden,ot,fid:incidencia(S.data.fallas?.[fid])?fid:null,motivos:['orden']};
+ }
+ const f=S.data.fallas?.[id];
+ if(puNivel('incidencias')!==3||!incidencia(f))return null;
+ const etapa=n2Etapa(f);
+ if(origen==='cotizacion')return S.admin&&!n2Final(f)?{origen,id,f,fid:id,motivos:['cotizacion']}:null;
+ if(origen!=='comunicacion')return null;
+ if(etapa==='verificada')return {origen,id,f,fid:id,motivos:['conformidad']};
+ if(n2Final(f))return {origen,id,f,fid:id,motivos:['cierre']};
+ if(!['registrada','evaluada','en_atencion'].includes(etapa))return null;
+ const primera=etapa!=='en_atencion'&&!f.primeraRespuesta&&!f.nComunicaciones&&!Object.keys(exComDocs(id)).length;
+ return {origen,id,f,fid:id,motivos:primera?['primera','seguimiento']:['seguimiento']};
+}
+function correoBoton(origen,id){
+ return correoContexto(origen,id)?`<button type="button" class="btn sm" data-act="prepararCorreo" data-origen="${origen}" data-id="${esc(id)}">Preparar correo</button>`:'';
+}
+function correoPropuesta({origen,id,f,orden,ot,fid,cotizaciones},motivo){
+ // Solo se consultan los campos destinados al trabajo, los requisitos y el lugar.
+ // Se omiten además las líneas que mezclan esos campos con datos identificables de uso interno.
+ const proveedor=orden?.proveedorId||ot?.proveedorId;
+ const palabras=s=>norm(s).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const nombrePropio=palabras(S.data.proveedores?.[proveedor]?.nombre);
+ const otros=new Set(Object.entries(S.data.proveedores||{}).filter(([k,p])=>k!==proveedor&&!p._del)
+  .map(([,p])=>palabras(p.nombre)).filter(nombre=>nombre.includes(' ')));
+ for(const c of Object.values(cotizaciones||(fid?exCotDocs(fid):{}))){
+  const nombre=palabras(exProveedorNombre(c));
+  if(nombre&&(c.proveedorId?c.proveedorId!==proveedor:nombre!==nombrePropio))otros.add(nombre);
+ }
+ const rotulo=/\b(?:diagnostico|notas? internas?|observaciones? internas?|precio|monto|igv|costo|cuenta(?: bancaria)?|banco|llaves?|clave|contrasena|telefono|celular|correo|oferta|cotizacion)\s*[:=]|\b(?:cuenta bancaria|cci|(?:cotizacion|oferta) de[l]?|(?:datos|rotulo|codigos?) de llaves?)\b/;
+ const moneda=/(?:\bs\/(?:\.)?|\$|€|£|\b(?:pen|usd|eur)\b)\s*\d|\d[\d.,]*\s*(?:sol(?:es)?|dolar(?:es)?|euros?|pen|usd|eur)\b|\d[\d.,]*\s*[$€£]/;
+ const enlace=/[^\s<>@]+@[^\s<>@]+|\b[a-z][\w+.-]*:\/\/|\bwww\./;
+ const archivo=/\\|(?:^|[\s("'=:])(?:\.{1,2}\/|\/(?!\s))\S+|\b[a-z]:\/(?=\S)|\/[^\s/]+\.[a-z][a-z0-9]{0,7}\b|\bruta\s*[:=]\s*[a-z][^\s/]*\/\S+/;
+ const numeroReservado=/(?:^|[^\p{L}\p{N}])\+?\(?\d(?:[\s().-]*\d){8,}(?!\d)|\b\d{3}[- ]\d{4}\b/u;
+ const omitidas=new Set();
+ const publico=(valor,sinMarca=false)=>String(valor??'').split(/\r\n?|\n/).map(linea=>{
+  const s=linea.trim();
+  return sinMarca?s.replace(/^\[No registrado\]\s*/i,''):s;
+ }).filter(s=>{
+  const normal=norm(s);
+  if(!normal||/^(?:sin (?:dato|registro|asignar)|espacio no disponible.*|—|-)\.?$/.test(normal))return false;
+  const sinSerie=normal.replace(/\bserie\s*[:#]?\s*\d+\b/g,'');
+  const nombre=` ${palabras(s)} `;
+  if(!rotulo.test(normal)&&!moneda.test(normal)&&!enlace.test(normal)&&!archivo.test(normal)&&!numeroReservado.test(sinSerie)
+   &&![...otros].some(p=>nombre.includes(` ${p} `)))return true;
+  omitidas.add(s);
+  return false;
+ }).join('\n');
+ const fecha=valor=>valor&&fechaLima(valor)?fmtD(valor):'';
+ const referencia=orden?(origen==='ot'?id:orden.numero?[orden.clase,orden.numero].join(' '):''):id;
+ const asunto=CORREO_MOTIVOS[motivo]+(referencia?' · '+referencia:'');
+ let mensaje=[];
+ if(motivo==='orden'){
+  const esOT=origen==='ot';
+  const operacion=esOT?'orden de trabajo':orden.clase==='OC'?'orden de compra':'orden de servicio';
+  const trabajo=esOT?publico(orden.descripcion,true)
+   :(orden.items||[]).map(i=>publico(i.descripcion,true)).filter(Boolean).join('\n');
+  const lugar=esOT?publico(orden.ubicacionTrabajo)||publico(otUbicacionDia(orden,puNivel('incidencias')>0?S.data.fallas?.[fid]:null))
+   :publico(orden.condiciones?.lugarEntrega)||(ot&&!ot._del?publico(ot.ubicacionTrabajo)||publico(otUbicacionDia(ot,null)):'');
+  const dia=esOT?fecha(orden.inicioProgramado)||fecha(orden.fechaProg):fecha(orden.fecha);
+  mensaje=[`Le comunicamos la ${operacion}${referencia?' '+referencia:''}.`,
+   trabajo&&(orden.clase==='OC'?'La orden comprende lo siguiente.\n':'El trabajo comprende lo siguiente.\n')+trabajo,
+   lugar&&`El lugar indicado es ${lugar}.`,dia&&(esOT?`La fecha programada es el ${dia}.`:`La orden tiene fecha del ${dia}.`),
+   'Agradeceremos confirmar la recepción.'];
+ }else if(motivo==='cotizacion'){
+  const trabajo=publico(f.intervencionPreparada?.descripcion)||publico(f.texto);
+  const requisitos=(f.requisitos||[]).map(r=>publico(r)).filter(Boolean);
+  mensaje=[`Agradeceremos enviar una cotización para la incidencia ${referencia}.`,
+   trabajo&&'El trabajo solicitado es el siguiente.\n'+trabajo,
+   requisitos.length&&'La cotización debe considerar lo siguiente.\n'+requisitos.map(r=>'• '+r).join('\n'),
+   'Por favor, indique el plazo de ejecución y la vigencia de la cotización.'];
+ }else{
+  const dia=fecha(f.plazo);
+  const textos={
+   primera:[`Confirmamos la recepción de la incidencia ${referencia}. Informaremos sobre los próximos pasos.`],
+   seguimiento:[`Le escribimos para dar seguimiento a la incidencia ${referencia}.`,dia&&`La fecha prevista de solución es el ${dia}.`],
+   conformidad:[`El trabajo de la incidencia ${referencia} ya fue verificado. Agradeceremos confirmar su conformidad o indicar si queda algún pendiente.`],
+   cierre:[n2Etapa(f)==='cerrada'?`Le informamos que la incidencia ${referencia} se ha cerrado.`:`Le informamos que se dio por finalizada la atención de la incidencia ${referencia}.`]
+  };
+  mensaje=textos[motivo];
+ }
+ return {asunto,mensaje:['Buen día,',...mensaje.filter(Boolean),'Saludos cordiales.'].join('\n\n'),omitidas:[...omitidas]};
+}
+function correoResumen(borrador){
+ const asunto=borrador.querySelector('[name=asunto]').value.trim();
+ const partes=borrador.querySelector('[name=mensaje]').value.trim().split(/\n\s*\n/);
+ const extracto=partes.find(p=>p&&!/^(?:buen d[ií]a|saludos cordiales)[,.!]?$/i.test(p.trim()));
+ const texto=[asunto,extracto?.replace(/\s+/g,' ').trim()].filter(Boolean).join('\n');
+ return texto.length<=500?texto:texto.slice(0,499).toWellFormed().trimEnd()+'…';
+}
+function correoAbrir(contexto){
+ const {origen,fid,motivos}=contexto;
+ const propuesta=correoPropuesta(contexto,motivos[0]);
+ openForm({title:'Preparar correo',fields:[],ok:'Cerrar',submit:async()=>{},note:`
+ <section data-mail-draft>
+  <div class="fld"><label for="correo-motivo">Motivo</label><select class="inp" id="correo-motivo" name="motivo">${motivos.map(m=>`<option value="${m}">${CORREO_MOTIVOS[m]}</option>`).join('')}</select></div>
+  <div class="fld"><label for="correo-asunto">Asunto</label><input class="inp" id="correo-asunto" name="asunto" value="${esc(propuesta.asunto)}"></div>
+  <div class="fld"><label for="correo-mensaje">Mensaje</label><textarea class="inp" id="correo-mensaje" name="mensaje" rows="9">${esc(propuesta.mensaje)}</textarea></div>
+  <div class="hint" data-correo-omitidas hidden></div>
+  <p class="hint">El destinatario se elige en tu correo. La aplicación no envía nada.</p>
+  ${origen==='ordenCompra'?'<p class="hint">Recuerda adjuntar la orden en tu correo.</p>':''}
+  <div class="row"><button class="btn" type="button" data-correo-copiar>Copiar texto</button>
+   <a class="btn primary" data-correo-abrir role="link" href="mailto:">Abrir en mi correo</a>
+   ${fid&&puNivel('incidencias')===3?`<button class="btn" type="button" data-act="exComunicacion" data-id="${esc(fid)}">Registrar comunicación</button>`:''}</div>
+  <p class="hint" role="status" data-correo-estado></p>
+  <textarea class="inp" rows="5" aria-label="Texto completo para copiar" data-correo-copia-manual readonly hidden></textarea>
+ </section>`});
+ const borrador=$('#modal [data-mail-draft]'),motivo=borrador.querySelector('[name=motivo]');
+ const asunto=borrador.querySelector('[name=asunto]'),mensaje=borrador.querySelector('[name=mensaje]');
+ const enlace=borrador.querySelector('[data-correo-abrir]'),estado=borrador.querySelector('[data-correo-estado]');
+ const manual=borrador.querySelector('[data-correo-copia-manual]');
+ const aviso=borrador.querySelector('[data-correo-omitidas]');
+ const mostrarOmitidas=lineas=>{
+  aviso.hidden=!lineas.length;
+  aviso.innerHTML=lineas.length?'No se incluyeron estas líneas porque pueden tener datos reservados. Revísalas y agrega lo que corresponda.'
+   +'<ul>'+lineas.map(s=>`<li>${esc(s)}</li>`).join('')+'</ul>':'';
+ };
+ const actualizarEnlace=()=>{
+  const contenido=mensaje.value.replace(/\r?\n/g,'\r\n').toWellFormed();
+  const href='mailto:?subject='+encodeURIComponent(asunto.value.toWellFormed())+'&body='+encodeURIComponent(contenido);
+  const cabe=href.length<=CORREO_MAX_ENLACE;
+  if(cabe)enlace.href=href;else enlace.removeAttribute('href');
+  enlace.setAttribute('aria-disabled',String(!cabe));
+  estado.textContent=cabe?'':'El texto no cabe en el enlace. Usa «Copiar texto» para pegarlo completo en tu correo.';
+  manual.hidden=true;
+ };
+ motivo.addEventListener('change',()=>{
+  const texto=correoPropuesta(contexto,motivo.value);
+  asunto.value=texto.asunto;mensaje.value=texto.mensaje;mostrarOmitidas(texto.omitidas);actualizarEnlace();
+ });
+ borrador.addEventListener('input',actualizarEnlace);
+ borrador.closest('form').addEventListener('submit',e=>{e.preventDefault();e.stopPropagation();});
+ borrador.querySelector('[data-correo-copiar]').addEventListener('click',async()=>{
+  const texto=[asunto.value,mensaje.value].filter(Boolean).join('\n\n');
+  try{await navigator.clipboard.writeText(texto);toast('Texto copiado.');}
+  catch(_){manual.value=texto;manual.hidden=false;manual.focus();manual.select();
+   estado.textContent='Selecciona y copia el texto completo con Ctrl+C o ⌘C.';}
+ });
+ mostrarOmitidas(propuesta.omitidas);actualizarEnlace();motivo.focus();
+}
+
 function exCotizacionesHtml(f){
  const G=exCotizaciones(f.id),R=f.requisitos||[],sel=f.seleccion,admin=S.admin&&!S.readonly&&!n2Final(f),selC=sel?exCotDocs(f.id)[sel.cotizacionId]:null;
  const filas=G.map(g=>{const c=g.vigente,cu=exCumple(f,c),vencida=exVencida(c),esSel=sel?.cotizacionId===c.id||selC&&selC.cot===g.cot;
@@ -9652,7 +10134,7 @@ function exCotizacionesHtml(f){
  const versiones=G.filter(g=>g.versiones.length>1).map(g=>`<details><summary>COT-${g.cot} · ${esc(exProveedorNombre(g.vigente))}: ${g.versiones.length} versiones</summary><ol class="ex-versiones">${[...g.versiones].reverse().map(c=>`<li${c===g.vigente?'':' class="muted"'}><b>v${c.version}</b> · ${esc(fmtD(c.fecha))} · ${money(c.total)} · ${c===g.vigente?'vigente':'reemplazada'}${c.cambio?' · '+esc(c.cambio):''}${c.evidenciaId?' · documento '+esc(c.evidenciaId):''}</li>`).join('')}</ol></details>`).join('');
  return `<p class="hint">Puedes pedir cotizaciones antes de elegir al proveedor y emitir las órdenes. Las versiones no se editan: una versión nueva reemplaza a la anterior y ambas quedan en el historial.</p>
  <section class="card"><h3>Requisitos que debe cumplir cada cotización</h3>${R.length?`<ol class="ex-req">${R.map((r,i)=>`<li><b>R${i+1}</b> · ${esc(r)}</li>`).join('')}</ol>`:'<p class="muted">Sin lista de requisitos: cada cotización se marca como «Cumple», «Con observaciones» o «No cumple».</p>'}${admin?n2Boton('exRequisitos',f.id,R.length?'Agregar requisitos':'Definir requisitos','Solo Administración; se agregan al final y no se borran.'):''}</section>
- <div class="row" style="flex-wrap:wrap">${admin?n2Boton('exCotizacion',f.id,'Registrar cotización','Una cotización nueva de un proveedor (versión 1).','primary'):''}${G.length?n2Boton('exComparativo',f.id,'Cuadro comparativo en Excel','Descarga el cuadro de las versiones vigentes; no guarda cambios.'):''}</div>
+ <div class="row" style="flex-wrap:wrap">${admin?n2Boton('exCotizacion',f.id,'Registrar cotización','Una cotización nueva de un proveedor (versión 1).','primary'):''}${correoBoton('cotizacion',f.id)}${G.length?n2Boton('exComparativo',f.id,'Cuadro comparativo en Excel','Descarga el cuadro de las versiones vigentes; no guarda cambios.'):''}</div>
  ${G.length?`<div class="tbl-wrap"><table data-ex-comparativo><thead><tr><th>Proveedor y versión vigente</th><th style="text-align:right">Total con IGV</th><th>Válida hasta</th><th>Cumple · situación</th></tr></thead><tbody>${filas}</tbody></table></div>`:'<p>Sin cotizaciones registradas.</p>'}${versiones}
  ${sel?`<section class="card ex-seleccion" data-ex-seleccion><h3>Proveedor seleccionado</h3><p><b>${esc(exProveedorNombre(selC))}</b> · COT-${selC?.cot} v${selC?.version} · ${money(selC?.total)}${sel.validaHasta?' · válida hasta '+esc(fmtD(sel.validaHasta)):''}</p><p>Motivo: ${esc(sel.motivo)}</p><small class="muted">Seleccionó ${esc(who(sel.u))} · ${esc(n2Fecha(sel.t))}<br>Seleccionar no autoriza el gasto: la autorización es un paso aparte.</small></section>`:''}`;
 }
@@ -9660,7 +10142,7 @@ function exComunicacionesHtml(f){
  const C=Object.entries(exComDocs(f.id)).map(([id,c])=>({...c,id})).sort((a,b)=>Number(b.id.slice(4))-Number(a.id.slice(4))),puede=puNivel('incidencias')===3;
  const estado=c=>c.cierre?`<span class="chip c-ok">${esc(EX_CIERRE[c.cierre.tipo])} · ${esc(n2Fecha(c.cierre.t))}</span>`:c.esperaRespuesta?'<span class="chip c-bad">Esperando respuesta</span>':c.compromiso?(exCompromisoVencido(c)?'<span class="chip c-bad">Vencido</span>':'<span class="chip c-warn">Pendiente</span>'):'<span class="chip">Registrada</span>';
  return `<p class="hint">Registra correos, llamadas, reuniones y sus compromisos con fecha. Las entradas no se editan: un error se corrige con otra entrada que cita la anterior. Los compromisos pendientes salen en Inicio.</p>
- ${puede?`<div class="row">${n2Boton('exComunicacion',f.id,'Registrar comunicación','Correo, llamada, reunión, visita…; opcionalmente deja un compromiso.','primary')}</div>`:''}
+ ${puede?`<div class="row correo-en-expediente">${n2Boton('exComunicacion',f.id,'Registrar comunicación','Correo, llamada, reunión, visita…; opcionalmente deja un compromiso.','primary')}${correoBoton('comunicacion',f.id)}</div>`:''}
  ${C.length?`<div class="tbl-wrap"><table data-ex-comunicaciones><thead><tr><th style="width:22%">Fecha y medio</th><th>Qué se dijo</th><th style="width:34%">Compromiso y estado</th></tr></thead><tbody>${C.map(c=>`<tr data-ex-com="${esc(c.id)}"><td>${esc(fmtD(c.fecha.slice(0,10)))}${c.fecha.length>10?' '+esc(c.fecha.slice(11)):''}<br><b>${esc(EX_MEDIOS[c.medio]||c.medio)}</b><br><small class="muted">${esc(c.id)}</small></td><td><b>${esc(c.de)} → ${esc(c.para)}</b><br>${esc(c.texto)}${c.corrigeA?`<br><small class="muted">Corrige ${esc(c.corrigeA)}</small>`:''}${c.ruta?`<br>${exRutaHtml(c.ruta)}`:''}</td><td>${c.compromiso?`<b>${esc(c.compromiso.quien)}</b>: ${esc(c.compromiso.que)}<br><small class="${exCompromisoVencido(c)&&!c.cierre?'v3-vencido':'muted'}">Para el ${esc(fmtD(c.compromiso.para))}</small><br>`:c.esperaRespuesta?'Respuesta pendiente<br>':''}${estado(c)}${!c.cierre&&(c.compromiso||c.esperaRespuesta)&&puede?` <button type="button" class="btn sm" data-act="exCerrarCompromiso" data-id="${esc(f.id)}" data-com="${esc(c.id)}" title="Registra quién y cuándo lo cerró">Marcar cerrado</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p>Sin comunicaciones registradas.</p>'}`;
 }
 function exRutaHtml(r){return `<span class="ex-ruta" title="${esc(r)}">${esc(r.length>48?'…'+r.slice(-46):r)}</span> <button type="button" class="btn sm" data-act="exCopiarRuta" data-ruta="${esc(r)}" title="Copia la ruta para abrir el archivo desde tu carpeta">Copiar ruta</button>`;}
@@ -9724,17 +10206,42 @@ Object.assign(ACT,{
  exSeleccionar(id,el){exigirAdmin();const vig=exCotizaciones(id).map(g=>g.vigente).filter(c=>!exVencida(c));if(!vig.length)return toast('No hay cotizaciones vigentes para seleccionar.');
   n2Formulario(id,'Seleccionar proveedor',[{k:'cv',l:'Cotización',t:'select',opts:vig.map(c=>[c.id,`COT-${c.cot} v${c.version} · ${exProveedorNombre(c)} · ${money(c.total)}`]),v:el?.dataset?.cv||vig[0].id,full:true,req:true,help:'Solo versiones vigentes y no vencidas.'},{k:'motivo',l:'Motivo de la selección',t:'textarea',full:true,req:true,help:'Por ejemplo: cumple todos los requisitos y es la de menor monto entre las que cumplen.'}],(v,f)=>exSeleccionGuardar(id,v.cv,v.motivo,f),{note:'Solo Administración. Seleccionar no autoriza el gasto: la autorización sigue siendo un paso aparte.'});},
  async exComparativo(id){try{await exComparativoExcel(id);}catch(e){console.error('Cuadro comparativo',e);toast('Motivo: '+e.message);}},
- exComunicacion(id){exigirEscritura('incidencias');const C=Object.keys(exComDocs(id));
+ async prepararCorreo(id,el){
+  const origen=el?.dataset.origen;
+  let contexto=correoContexto(origen,id);
+  if(!contexto)return;
+  const fid=contexto.fid;
+  if(DB&&fid&&origen!=='comunicacion'&&puNivel('incidencias')>0){
+   const cuenta=S.me;
+   el.disabled=true;
+   try{
+    const cotizaciones=await coleccionCR(`fallas/${fid}/cotizaciones`,{actualizar:false});
+    if(!el.isConnected||S.me!==cuenta)return;
+    contexto=correoContexto(origen,id);
+    if(contexto?.fid!==fid)return;
+    contexto.cotizaciones=cotizaciones;
+   }catch(error){throw new Error('No se pudieron revisar las cotizaciones. Motivo: '+error.message);}
+   finally{el.disabled=false;}
+  }
+  el.focus({preventScroll:true});correoAbrir(contexto);
+ },
+ exComunicacion(id,el){exigirEscritura('incidencias');const C=Object.keys(exComDocs(id)),borrador=el?.closest('[data-mail-draft]');
   n2Formulario(id,'Registrar comunicación',[
    {k:'fecha',l:'Fecha y hora',t:'datetime-local',v:new Date(Date.now()-5*3600000).toISOString().slice(0,16),req:true,help:'Cuándo ocurrió la comunicación.'},
    {k:'medio',l:'Medio',t:'select',opts:Object.entries(EX_MEDIOS),v:'correo',req:true,help:'Cómo se comunicaron.'},
    {k:'de',l:'De',v:'Administración',req:true,help:'Quién envió o habló. Hasta 120 caracteres.'},{k:'para',l:'Para',req:true,ph:'Persona, área o proveedor',help:'A quién. Hasta 120 caracteres.'},
-   {k:'texto',l:'Qué se dijo',t:'textarea',full:true,req:true,help:'Hasta 500 caracteres.'},
+   {k:'texto',l:'Qué se dijo',t:'textarea',full:true,req:true,v:borrador?correoResumen(borrador):'',help:'Hasta 500 caracteres.'},
    {k:'compromisoQuien',l:'Compromiso: quién',help:'Opcional. Si lo llenas, indica también qué hará y para cuándo.'},{k:'compromisoQue',l:'Compromiso: qué hará',help:'Hasta 300 caracteres.'},{k:'compromisoPara',l:'Compromiso: para cuándo',t:'date',help:'Si vence sin cerrarse, sale en Inicio como vencido.'},
    {k:'esperaRespuesta',l:'¿Esperas una respuesta?',t:'select',opts:[['no','No'],['si','Sí: sale en Inicio hasta que la registre']],v:'no',help:'Se cierra con «Marcar cerrado» cuando llegue la respuesta.'},
    {k:'ruta',l:'Ruta del correo o documento (opcional)',full:true,ph:'\\\\servidor\\ADM\\… o C:\\ADM\\…',help:'La app guarda la ruta para copiarla; el navegador no abre carpetas de tu PC.'},
    ...(C.length?[{k:'corrigeA',l:'Corrige a (opcional)',t:'select',opts:[['','No corrige otra entrada'],...C.map(c=>[c,c])],help:'Las entradas no se editan: una corrección cita a la anterior.'}]:[])
-  ],(v,f)=>exComunicacionGuardar(id,v,f),{wide:true,note:'Las entradas no se editan ni se borran.'});},
+  ],async(v,f)=>{
+   await exComunicacionGuardar(id,v,f);
+   if(borrador){
+    const estado=document.createElement('span');estado.className='hint';estado.setAttribute('role','status');
+    estado.textContent='Comunicación registrada.';el.replaceWith(estado);
+   }
+  },{wide:true,note:(borrador?'Revisa el resumen y confirma el registro solo si la comunicación ocurrió. ':'')+'Las entradas no se editan ni se borran.'});},
  exCerrarCompromiso(id,el){exigirEscritura();const cid=el?.dataset?.com,c=structuredClone(exComDocs(id)[cid]);if(!c||c.cierre)return toast('El compromiso no está disponible.');
   n2Formulario(id,'Cerrar '+cid,[{k:'tipo',l:'Cómo se cerró',t:'select',opts:Object.entries(EX_CIERRE),v:c.esperaRespuesta&&!c.compromiso?'respondido':'cumplido',req:true,help:'Queda registrado quién lo cerró y cuándo.'},{k:'nota',l:'Nota (opcional)',t:'textarea',full:true,help:'Hasta 500 caracteres. Por ejemplo, el número del correo de respuesta.'}],(v,f)=>exCompromisoGuardar(id,cid,v,f,c),{note:esc(c.compromiso?`${c.compromiso.quien}: ${c.compromiso.que} (para el ${fmtD(c.compromiso.para)})`:'Respuesta pendiente de '+c.para)});},
  async exCopiarRuta(id,el){const r=el?.dataset?.ruta||'';try{await navigator.clipboard.writeText(r);toast('Ruta copiada: pégala en el Explorador de archivos.');}catch(_){prompt('Copia la ruta:',r);}},
@@ -10201,7 +10708,7 @@ const GUIAS_UI = {
   ]
  ],
  "fallas": [
-  ["Filtrar y compartir",["Filtra por etapa, prioridad, espacio o responsable. Ubicación provisional excluye descartadas y duplicadas.","Copia la dirección para conservar los filtros; también funcionan al recargar y con Atrás/Adelante.","En atención incluye OT canceladas y completadas. Ninguna representa un cierre formal de la incidencia."]],
+  ["Filtrar y compartir",["Filtra por etapa, prioridad, espacio o responsable. Ubicación provisional excluye descartadas y duplicadas.","Copia la dirección para conservar los filtros. Atrás y Adelante del navegador recorren sus cambios. El botón Atrás de la app vuelve a la pantalla anterior.","En atención incluye OT canceladas y completadas. Ninguna representa un cierre formal de la incidencia."]],
   ["Registrar el hecho",[
    "Pulsa Registrar incidencia y elige bienes/equipos, un espacio o un elemento no registrado.",
    "Indica el día en que observaste el hecho. Empieza en hoy y puedes elegir un día anterior. Los plazos siguen contando desde el registro.",
@@ -10224,7 +10731,14 @@ const GUIAS_UI = {
    "En Intervenciones consulta las OT, agrega otra OT o crea una OS enlazada. Las funciones vuelven a validar la incidencia al guardar.",
    "Las incidencias siguen pendientes al terminar las OT. Administración verifica y el área solicitante otorga la conformidad; Conforme cierra en el mismo guardado.",
    "En Evidencia agrega referencias https, sin subir archivos. El administrador puede anular con motivo; el original permanece visible.",
+   "En Control del ciclo consulta quién evaluó, autorizó y verificó, con sus fechas. Los avisos de misma cuenta permiten continuar con el guardado habitual.",
    "En Historial consulta autor, hora del servidor y valores anteriores/nuevos. Los datos antiguos se señalan como reconstruidos; no se inventan eventos."
+  ]],
+  ["Preparar un correo",[
+   "En Comunicaciones, elige un motivo según la etapa. En Cotizaciones, Administración puede preparar una solicitud con el trabajo y sus requisitos.",
+   "Revisa el asunto y el mensaje. Abre tu correo para elegir el destinatario, o copia el texto completo si el enlace es demasiado largo.",
+   "Si la app omite líneas que pueden tener datos reservados, las muestra debajo del mensaje. Revísalas y agrega al mensaje lo que corresponda.",
+   "Para dejar constancia, confirma Registrar comunicación. Al guardar, el borrador muestra «Comunicación registrada.» Si cancelas, recuperas el asunto y mensaje editados."
   ]]
  ],
  "sistemas": [
@@ -10259,6 +10773,7 @@ const GUIAS_UI = {
    [
     "Elige Por visita para consultar el grupo de OT o Por orden para las OT individuales y manuales.",
     "Abre el detalle y pulsa Iniciar visita o Iniciar en una OT programada.",
+    "En una OT emitida o reprogramada puedes preparar el correo. Revisa el trabajo, lugar y fecha y las líneas omitidas que aparezcan debajo del mensaje.",
     "Pulsa Completar visita para anotar trabajo común, tareas y excepciones; No atendido cancela esa OT con motivo.",
     "En una OT individual, Completar guarda fecha real, trabajo, costo y estado final dentro de la OT.",
     "Si la visita tiene una OS en borrador y cambió la cantidad atendible, el administrador puede Actualizar cantidad.",
@@ -10274,6 +10789,7 @@ const GUIAS_UI = {
     "Elige proveedor y área; añade los ítems con cantidad, unidad y precio sin IGV.",
     "Revisa IGV, cotización, condiciones y observaciones; guarda el borrador.",
     "Abre el borrador para corregirlo; el administrador puede aprobarlo y asignar su número.",
+    "En una OC u OS aprobada puedes preparar el correo. Revisa las líneas omitidas que aparezcan debajo del mensaje y adjunta la orden desde tu correo.",
     "Con la orden aprobada, registra fecha y texto de conformidad; en OS confirma que recibiste el acta firmada.",
     "Para detener una orden, el administrador usa Anular y escribe el motivo; el registro se conserva."
    ]
@@ -10573,7 +11089,19 @@ function presentarDialogoUI(){const m=$('#modal');if(!m.open)return;const h=m.qu
  body.querySelectorAll('input[readonly],textarea[readonly],select[disabled]').forEach(e=>e.classList.add('v2-readonly'));
 }
 new MutationObserver(()=>{if($('#modal').open){presentarDialogoUI();for(const b of $('#modal').querySelectorAll('[data-act]'))if(!puPermiteAccion(b.dataset.act,b.dataset.id))b.hidden=true;}}).observe($('#modal'),{childList:true,attributes:true,attributeFilter:['open'],subtree:true});
-$('#modal').addEventListener('close',()=>{const row=document.querySelector(`#main [data-registro="${CSS.escape(S.filaFocoUI||'')}"]`);row?.focus({preventScroll:true});});
+let menuAntesDeAbrirUI=null,menuAlCerrarUI=null;
+document.addEventListener('keydown',e=>{
+ if(!$('#modal').open&&!e.target.closest?.('details.menu'))menuAntesDeAbrirUI=null;
+},true);
+$('#modal').addEventListener('beforetoggle',e=>{
+ if(e.newState==='open'&&!VENTANAS_UI.restaurando){menuAlCerrarUI=menuAntesDeAbrirUI;menuAntesDeAbrirUI=null;}
+});
+$('#modal').addEventListener('close',()=>{
+ if($('#modal').open)return;
+ const menu=resolverMenuUI(menuAlCerrarUI);menuAlCerrarUI=null;
+ const fila=document.querySelector(`#main [data-registro="${CSS.escape(S.filaFocoUI||'')}"]`);
+ (menu||fila)?.focus({preventScroll:true});
+});
 
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-ui]');if(!el)return;e.preventDefault();try{const k=el.dataset.ui;
  if(k==='ayuda')return abrirAyuda();if(k==='cerrarAyuda')return $('#ayuda').close();if(k==='casos'){$('#casos-toma').open=true;return;}if(k==='buscar'){location.hash=RUTAS.bienes;setTimeout(()=>$('#q')?.focus(),50);return;}
@@ -10594,8 +11122,11 @@ const UI_NAV = {
   snapshots: new Map(),
   filas: new Map(),
   recientes: new Map(),
-  serial: 0,
 };
+const CLAVE_PANTALLAS_UI = 'cb-ui-pantallas';
+try {
+  UI_NAV.snapshots = new Map(JSON.parse(sessionStorage.getItem(CLAVE_PANTALLAS_UI) || '[]'));
+} catch (_) {}
 const UI_RUTAS_FICHA = {
   visitas: 'mantenimiento/visitas',
   equipos: 'activos/equipos',
@@ -10745,6 +11276,13 @@ function guardarPantallaUI() {
     e => [e.scrollLeft, e.scrollTop]);
   UI_NAV.snapshots.set(UI_NAV.current.key, { valores, scroll });
 }
+window.addEventListener('pagehide', () => {
+  if (S.mode !== 'local' && !DB) return;
+  guardarPantallaUI();
+  try {
+    sessionStorage.setItem(CLAVE_PANTALLAS_UI, JSON.stringify([...UI_NAV.snapshots].slice(-64)));
+  } catch (_) {}
+});
 function restaurarScrollUI(key) {
   const snap = UI_NAV.snapshots.get(key);
   if (!snap?.scroll.some(([left, top]) => left || top)) return;
@@ -10848,16 +11386,34 @@ function interpretarRutaUI() {
       (params.size ? '?' + params : ''),
   };
 }
+function pantallaRutaUI(hash) {
+  const [ruta, query] = hash.split('?');
+  const p = new URLSearchParams(query);
+  const vista = p.get('vista');
+  if (ruta === '#' + RUTAS.espacios && vista === 'planos')
+    return JSON.stringify([ruta, vista, p.get('edificio'), p.get('ambiente'), p.get('zonificacion')]);
+  if (ruta === '#' + RUTAS.llaves) return ruta + '?' + (vista || 'llaves');
+  if (ruta === '#' + RUTAS.consumibles) return ruta + '?' + (vista || 'existencias');
+  if (ruta === '#' + RUTAS.mantenimientos) return ruta + '?' + (vista || (p.has('preventivo') ? 'visita' : 'ot'));
+  if (p.has('i27')) return JSON.stringify([ruta, p.get('i27'), p.get('paso')]);
+  return ruta;
+}
+function mismaEntradaUI() {
+  return UI_NAV.current?.hash === location.hash && UI_NAV.current.key === history.state?.cbUI?.key;
+}
 function rutaUI(evento = false) {
-  if (evento && UI_NAV.current?.hash === location.hash) return;
+  if (evento && mismaEntradaUI()) return;
   const conservarEditorPlano=S.plEditar&&['#planos','#activos/planos','#inventario/planos'].includes(location.hash);
   guardarPantallaUI();
   const r = interpretarRutaUI(),
     prev = UI_NAV.current,
     prevRecord = UI_NAV.record;
   let state = history.state?.cbUI;
-  if (!state)
-    state = { key: 'ui-' + ++UI_NAV.serial, index: prev ? prev.index + 1 : 0 };
+  if (!state) {
+    const index = prev ? prev.index + 1 : 0;
+    const mismaPantalla = prev && pantallaRutaUI(prev.hash) === pantallaRutaUI(r.hash);
+    state = { key: uid(), index, inicioPantalla: mismaPantalla ? prev.inicioPantalla ?? prev.index : index };
+  }
   if (location.hash !== r.hash || !history.state?.cbUI)
     history.replaceState({ ...history.state, cbUI: state }, '', r.hash);
   UI_NAV.current = { ...state, hash: r.hash };
@@ -10915,7 +11471,7 @@ function abrirFichaRutaUI(view, id, extra = {}) {
       '/' +
       encodeURIComponent(id),
     state = {
-      key: 'ui-' + ++UI_NAV.serial,
+      key: uid(),
       index: (UI_NAV.current?.index || 0) + 1,
       parent: location.hash,
     };
@@ -10987,27 +11543,24 @@ function abrirRegistroRutaActualUI() {
 function volverFichaUI() {
   if(UI_NAV.record?.view==='fallas')n5CerrarVistaPrevia();
   if (!UI_NAV.record) return;
-  const base =
-    '#' + RUTAS[padreNavegacionFichaUI(UI_NAV.record.view)];
-  if (UI_NAV.current.index > 0) {
-    history.back();
-  } else {
-    history.replaceState(
-      { cbUI: { ...UI_NAV.current, key: 'ui-' + ++UI_NAV.serial } },
-      '',
-      base,
-    );
-    rutaUI();
-  }
+  if (UI_NAV.current.index > 0) history.back();
+  else reemplazarRutaInicialUI('#' + RUTAS[padreNavegacionFichaUI(UI_NAV.record.view)]);
+}
+function reemplazarRutaInicialUI(hash) {
+  history.replaceState({ ...history.state, cbUI: { key: uid(), index: 0, inicioPantalla: 0 } }, '', hash);
+  rutaUI();
 }
 function atrasUI() {
-  if (UI_NAV.current?.index > 0) history.back();
-  else if (UI_NAV.record) volverFichaUI();
-  else {
-    const grupo = grupoDe(S.view),
-      v = NAVG[grupo].v.find(([id])=>vistaMenuPermitida(id))?.[0]||'resumen';
-    location.hash = S.view === v ? RUTAS.resumen : RUTAS[v];
+  if (UI_NAV.record) return volverFichaUI();
+  const { index, inicioPantalla = index, hash } = UI_NAV.current;
+  // El historial del navegador conserva cada filtro. El botón de la app salta al final de la pantalla anterior.
+  if (inicioPantalla > 0) return history.go(inicioPantalla - index - 1);
+  if (S.view === 'espacios' && S.espVista === 'planos') {
+    const p = new URLSearchParams(hash.split('?')[1] || '');
+    if (p.get('ambiente')) return reemplazarRutaInicialUI(rutaPlanoUI(p.get('edificio'), p.get('nivel')));
+    if (p.get('edificio')) return reemplazarRutaInicialUI(rutaPlanoUI());
   }
+  if (S.view !== 'resumen') reemplazarRutaInicialUI('#' + RUTAS.resumen);
 }
 function barraRutaUI() {
   const nav = $('#ruta');
@@ -11016,6 +11569,7 @@ function barraRutaUI() {
     v = r?.view || S.view,
     g = grupoDe(v),
     first = NAVG[g].v.find(([id])=>vistaMenuPermitida(id))?.[0]||'resumen';
+  $('#volver').hidden = !r && v === 'resumen' && !((UI_NAV.current?.inicioPantalla ?? UI_NAV.current?.index) > 0);
   nav.innerHTML =
     v === 'resumen'
       ? '<span>Inicio</span><span aria-hidden="true">›</span><span>Panel de pendientes</span>'
@@ -11155,6 +11709,20 @@ function claveMenuUI(menu){
     campo?claveControlMenuUI(campo):
     resumen.getAttribute('aria-label')||resumen.textContent.trim();
   return JSON.stringify([fila?.dataset.registro||fila?.dataset.n2Ficha||fila?.dataset.eq,zona?.className,etiqueta]);
+}
+function referenciaMenuUI(menu){
+ const raiz=menu.closest('#main,#drawer,#modal')||document;
+ return {raiz,menu,clave:claveMenuUI(menu),contexto:contextoMenusUI(raiz.id==='drawer'?raiz:null)};
+}
+function focoMenuCerradoUI(raiz){
+ const foco=document.activeElement;
+ return raiz.contains(foco)&&foco.matches('details.menu:not([open]) > summary')?referenciaMenuUI(foco.parentElement):null;
+}
+function resolverMenuUI(ref){
+ if(!ref||ref.contexto!==contextoMenusUI(ref.raiz.id==='drawer'?ref.raiz:null))return null;
+ const menus=ref.menu.isConnected?[ref.menu]:[...ref.raiz.querySelectorAll('details.menu')].filter(menu=>claveMenuUI(menu)===ref.clave);
+ const boton=menus.length===1?menus[0].querySelector(':scope > summary'):null;
+ return boton&&controlMenuDisponibleUI(boton)&&boton.getClientRects().length?boton:null;
 }
 function controlMenuDisponibleUI(el){
   if(el.matches(':disabled,[aria-disabled=true]'))return false;
@@ -12407,7 +12975,8 @@ const TOMA_TITULOS_UI=new Set(['Bien ya registrado','Conteos de otras personas c
 const REDIBUJOS_UI = new Set(['tbAttrAgregar','tbAttrQuitar','tbAttrMover','fAgregar','fQuitar','ocAgregarItem','ocQuitarItem','ppIncluir','ppExcluir','ppQuitar']);
 function capturarVentanaUI(incluirProtegida=false){
  const m=$('#modal');if(!m.open||!VENTANAS_UI.actual||VENTANAS_UI.actual.protegida&&!incluirProtegida)return null;
- return {nodos:[...m.childNodes],clase:m.className,datos:{...m.dataset},ctx:formCtx,sesion:VENTANAS_UI.actual,foco:document.activeElement,scroll:m.querySelector('.m-b')?.scrollTop||0,ui4Snap:m._ui4Snap,ui4Saved:m._ui4Saved,ui4ModalId:m._ui4ModalId||'',
+ const foco=document.activeElement,menu=foco?.matches('details.menu > summary')?foco.parentElement:null;
+ return {nodos:[...m.childNodes],clase:m.className,datos:{...m.dataset},ctx:formCtx,sesion:VENTANAS_UI.actual,foco,focoMenu:menu?referenciaMenuUI(menu):null,scroll:m.querySelector('.m-b')?.scrollTop||0,ui4Snap:m._ui4Snap,ui4Saved:m._ui4Saved,ui4ModalId:m._ui4ModalId||'',
   borradores:Object.fromEntries(['fDraft','ppDraft','tbDraft','ocFormVisita','ocFormFalla','_an','anEd','anPl'].map(k=>[k,structuredClone(S[k])]))};
 }
 function iniciarVentanaUI(sesion){
@@ -12437,7 +13006,11 @@ function restaurarVentanaUI(guardada=false){
   if(padre.resultado?.guardada&&padre.resultado.id){const r=padre.resultado;if(r.tipo==='bien'){if(!S.fDraft.includes(r.id))S.fDraft.push(r.id);fallaSeleccionPintar();}else{const select=$('#ff-espacioId');if(select&&!select.querySelector(`option[value="${CSS.escape(r.id)}"]`))select.add(new Option(espacioNombre(r.id),r.id));if(select){select.value=r.id;select.dispatchEvent(new Event('change',{bubbles:true}));}}}
   aplicarPermisos();presentarDialogoUI();if(m.querySelector('.m-b'))m.querySelector('.m-b').scrollTop=padre.scroll;
   if(guardada&&padre.alGuardarPaso==='actualizar'){m._ui4Snap=ui4FormSnapshot(m);m._ui4Saved=false;}
-  if(padre.foco?.isConnected)padre.foco.focus({preventScroll:true});else m.querySelector('.inp,button')?.focus({preventScroll:true});
+  const accionCorreo=padre.foco?.dataset.act==='prepararCorreo'?padre.foco.dataset:null;
+  const botonCorreo=accionCorreo&&m.querySelector(`[data-act=prepararCorreo][data-origen="${CSS.escape(accionCorreo.origen)}"][data-id="${CSS.escape(accionCorreo.id)}"]`);
+  const foco=resolverMenuUI(padre.focoMenu)||(padre.foco?.isConnected?padre.foco:botonCorreo||m.querySelector('.inp,button'));
+  foco?.focus({preventScroll:true});
+  for(const pop of m.querySelectorAll('.ui4-esp-pop:not([hidden])'))pop._p4ActualizarZonas?.();
   if(guardada&&padre.p4Selector?.isConnected){
    if(padre.p4Elegido)padre.p4Selector._p4ElegirEspacio?.(padre.p4Elegido);
    else if(padre.p4Editado){
@@ -12505,7 +13078,7 @@ $('#modal').addEventListener('cancel',e=>{
 },true);
 $('#modal').addEventListener('close',e=>{const v=VENTANAS_UI;if(v.pila.length&&!v.actual?.protegida){e.stopImmediatePropagation();const guardada=v.actual?.guardada||v.actual?.act==='tbAtributos';restaurarVentanaUI(guardada);}else if(!$('#modal').open){v.actual=null;v.entrada=null;v.diferida=null;if(typeof ui4LimpiarEstadoModal==='function')ui4LimpiarEstadoModal($('#modal'));}},true);
 const rutaAntesAjustesUI=rutaUI;
-rutaUI=function(...args){if(args[0]&&UI_NAV.current?.hash===location.hash)return;const v=VENTANAS_UI;v.pila=[];v.actual=null;v.entrada=null;v.diferida=null;v.atajo=null;return rutaAntesAjustesUI.apply(this,args);};
+rutaUI=function(...args){if(args[0]&&mismaEntradaUI())return;const v=VENTANAS_UI;v.pila=[];v.actual=null;v.entrada=null;v.diferida=null;v.atajo=null;return rutaAntesAjustesUI.apply(this,args);};
 const bienAntesAtajoUI=openBien;
 openBien=function(id,...args){if(VENTANAS_UI.atajo?.tipo==='bien'&&VENTANAS_UI.actual?.act==='nuevoExistente'){VENTANAS_UI.atajo.id=id;return;}return bienAntesAtajoUI.call(this,id,...args);};
 function atajosFallaUI(){
@@ -12564,6 +13137,10 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
   const catalogoCompleto = admin && activos.every(id => E[id].nivel !== 'ambiente' || permitidos.has(id));
   const sedes = new Map(), items = new Map(), pisos = new Map();
 
+  const indexarZonas = a => {
+    a.zonas = p4ZonasEspacio(a.id);
+    a.buscar = nrm([a.textoBusqueda,...a.zonas.flatMap(z => [z.completo,z.nombre])].join(' ')).replace(/n\.\s*[°º]|n[°º]/g,'');
+  };
   const indexar = (id, permitido) => {
     const e = { ...E[id], id };
     const ruta = [], vistos = new Set();
@@ -12585,10 +13162,9 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
       pisos.set(piso.id,pg);
     }
     if (!permitido) return;
-    const zonas = p4ZonasEspacio(id), recuadro = p4RecuadroAmbiente(e);
-    const buscar = [e.nombre,e.codigo,...(e.alias || []), ...ruta.map(x => x.nombre),
-      ...zonas.flatMap(z => [z.completo,z.nombre])].join(' ');
-    const item = { id,e,sede,edificio,piso,zonas,recuadro,buscar:nrm(buscar).replace(/n\.\s*[°º]|n[°º]/g,''),tipo:nrm(e.tipoAmbiente) };
+    const textoBusqueda = [e.nombre,e.codigo,...(e.alias || []),...ruta.map(x => x.nombre)].join(' ');
+    const item = { id,e,sede,edificio,piso,textoBusqueda,recuadro:p4RecuadroAmbiente(e),tipo:nrm(e.tipoAmbiente) };
+    indexarZonas(item);
     items.set(id,item);
     if (e.nivel === 'ambiente') pisos.get(piso?.id)?.ambientes.push(item);
   };
@@ -12611,6 +13187,7 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
   let sedeId = inicial?.sede?.id || sedesLista[0]?.dato.id || '';
   let edificioId = inicial?.edificio?.id || '', pisoId = inicial?.piso?.id || '';
   let zona = '', mapaActual = '', mapaPiso = null;
+  let geometria = S.data.config?.zonificacion, vigente = !DB || S.loaded[Z1_RUTA] === true;
   pop.innerHTML = `<div class="p4-busqueda-selector"><input type="search" class="inp ui4-esp-q" placeholder="Nombre actual o anterior, tipo, código o zona" aria-label="Buscar espacio"><output data-p4-zona-lectura></output></div>
     <div class="ui4-esp-body"><div data-p4-navegacion></div><div data-p4-lugar></div><div data-p4-resultados hidden></div></div>
     <div class="ui4-esp-pop-f"><span class="small muted ui4-esp-foot-info" aria-live="polite"></span><div class="ui4-esp-pop-acc">
@@ -12660,9 +13237,10 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
     const ambientes = pg?.ambientes || [];
     const mapa = lugar.querySelector('.p4-mapa-selector');
     const zonasDelPiso = mapaPiso?.zonas || [];
-    const todos = ambientes.filter(a => !zona || (zona === '__sin' ? !a.zonas.length : a.zonas.some(z => z.completo === zona)));
-    const seleccion = zonasDelPiso.find(z => z.completo === zona);
-    const titulo = seleccion ? 'Zona ' + seleccion.completo : zona === '__sin' ? 'Sin zona en este piso' : 'Ambientes';
+    const zonaLista = mapaPiso ? zona : '';
+    const todos = ambientes.filter(a => !zonaLista || (zonaLista === '__sin' ? !a.zonas.length : a.zonas.some(z => z.completo === zonaLista)));
+    const seleccion = zonasDelPiso.find(z => z.completo === zonaLista);
+    const titulo = seleccion ? 'Zona ' + seleccion.completo : zonaLista === '__sin' ? 'Sin zona en este piso' : 'Ambientes';
     const amplios = [pg?.dato,eg?.dato,sg?.dato].filter(e => e && permitidos.has(e.id));
     const botones = zonasDelPiso.length ? `<div class="p4-controles-zona">
       <label>Zona <select class="inp" data-p4-zonas-lista>
@@ -12674,8 +13252,8 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
     const accion = puedeCrear ? `<button type="button" class="btn p4-esp-crear" data-act="p4EspacioDesdeSelector" data-id="${esc(padre.id)}" data-p4-zona="${esc(seleccion?.completo || '')}">
       + ${pg ? seleccion ? 'Crear ambiente en esta zona' : 'Crear ambiente' : 'Crear piso y ambiente'}</button>` : '';
     const ambientesHtml = todos.map(a => {
-      const otras = a.zonas.filter(z => z.completo !== zona).map(z => z.completo);
-      const posiciones = zona === '__sin' || !otras.length ? '' : zona
+      const otras = a.zonas.filter(z => z.completo !== zonaLista).map(z => z.completo);
+      const posiciones = zonaLista === '__sin' || !otras.length ? '' : zonaLista
         ? `También en ${otras.length === 1 ? 'la zona' : 'las zonas'} ${otras.join(', ')}` : otras.join(', ');
       const marca = mapa && a.recuadro && a.e.plano === mapaPiso?.plano.id
         ? ambientes.filter(x => x.recuadro && x.e.plano === mapaPiso.plano.id).indexOf(a) + 1 : '';
@@ -12690,7 +13268,7 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
         opcion(a.id,`${a.nivel === 'sede' ? 'Toda la sede' : a.nivel === 'edificio' ? 'Todo el edificio' : select.dataset.p4LugarBien ? 'Describir lugar en el piso' : 'Todo el piso'} · ${a.nombre}`)).join('')}</div>` : '');
   }
 
-  function pintarNavegacion() {
+  function pintarNavegacion(conservarNiveles) {
     const sg = sedes.get(sedeId) || sedesLista[0];
     const edificios = [...(sg?.edificios.values() || [])].sort(ordenar);
     const eg = sg?.edificios.get(edificioId) || edificios[0];
@@ -12700,7 +13278,7 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
     edificioId = eg?.dato.id || '';
     pisoId = pg?.dato.id || '';
 
-    nav.innerHTML = (especiales.length ? `<div class="ui4-esp-pills">${especiales.map(o =>
+    if (!conservarNiveles) nav.innerHTML = (especiales.length ? `<div class="ui4-esp-pills">${especiales.map(o =>
       preguntaZona(`data-ui4-esp-spec="${esc(o.id)}"`,o.texto,valor === o.id)).join('')}</div>` : '') +
       (sedesLista.length ? `<div class="p4-esp-nivel"><label>Sede <select class="inp ui4-esp-sede-in">${sedesLista.map(o =>
         `<option value="${esc(o.dato.id)}"${o.dato.id === sedeId ? ' selected' : ''}>${esc(o.dato.nombre)}</option>`).join('')}</select></label></div>` : '') +
@@ -12719,7 +13297,7 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
     pintarLista(sg,eg,pg);
   }
 
-  function pintar() {
+  function pintar(conservarNiveles = false) {
     const texto = nrm(q.value);
     nav.hidden = lugar.hidden = !!texto;
     resultados.hidden = !texto;
@@ -12735,7 +13313,7 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
         hallados.slice(0,60).map(a => opcion(a.id,a.e.nombre,rutaDe(a),a)).join('') ||
         '<p class="small muted p4-esp-vacio">No se encontraron espacios.</p>'}</div>`;
     } else {
-      pintarNavegacion();
+      pintarNavegacion(conservarNiveles);
     }
     pintarPie();
     pintarMarcado();
@@ -12763,7 +13341,33 @@ function ui4ConstruirPanelEspacio(select, pop, onElegir, onCancelar) {
     pintarPie();
   }
 
-  q.addEventListener('input', pintar);
+  pop._p4ActualizarZonas = () => {
+    const confirmada = !DB || S.loaded[Z1_RUTA] === true;
+    const nueva = S.data.config?.zonificacion;
+    if (vigente === confirmada && geometria === nueva) return;
+    vigente = confirmada;
+    geometria = nueva;
+    const foco = document.activeElement;
+    const contenedor = resultados.contains(foco) ? resultados : lugar;
+    const enfoqueMapa = foco?.closest('[data-p4-amb-mapa]');
+    const claves = ['data-ui4-val','data-act','data-id','data-p4-zonas-lista','data-ui4-zona'].filter(k => foco?.hasAttribute(k));
+    const selector = enfoqueMapa && foco.hasAttribute('data-p4-recuadro')
+      ? `[data-p4-amb-mapa="${CSS.escape(enfoqueMapa.dataset.p4AmbMapa)}"] [data-p4-recuadro]`
+      : claves.map(k => `[${k}="${CSS.escape(foco.getAttribute(k))}"]`).join('');
+    const enfocado = contenedor.contains(foco);
+    for (const a of items.values()) indexarZonas(a);
+    if (vigente && zona && zona !== '__sin' && !p4PlanoSelector(pisoId)?.zonas.some(z => z.completo === zona)) zona = '';
+    mapaActual = '';
+    lecturaZona.textContent = '';
+    pintar(true);
+    if (enfocado && !foco.isConnected) {
+      const destino = (selector && contenedor.querySelector(selector)) || lugar.querySelector('[data-p4-zonas-lista]') || q;
+      destino.focus({preventScroll:true});
+    }
+    select._ui4SyncEsp?.();
+  };
+
+  q.addEventListener('input', () => pintar());
   q.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -12907,6 +13511,7 @@ function ui4MontarSelectorEspacio(select) {
 
   const cerrar = (devolverFoco = true) => {
     pop.hidden = true;
+    delete pop._p4ActualizarZonas;
     pop.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
     if (devolverFoco) btn.focus();
@@ -12955,6 +13560,8 @@ function ui4MontarFiltroEspacio(select) {
   const pop = document.createElement('div');
   pop.className = 'ui4-esp-pop ui4-esp-flt-pop';
   pop.hidden = true;
+  // Navegar reemplaza el botón pulsado antes de que el clic llegue al menú exterior.
+  pop.addEventListener('click', e => e.stopPropagation());
   wrap.append(btn, pop);
   select.after(wrap);
 
@@ -12964,10 +13571,12 @@ function ui4MontarFiltroEspacio(select) {
     btn.title = r.sub ? `${r.titulo} (${r.sub})` : r.titulo;
   };
   sync();
+  select._ui4SyncEsp = sync;
   select.addEventListener('change', sync);
 
   const cerrar = (devolver = true) => {
     pop.hidden = true;
+    delete pop._p4ActualizarZonas;
     pop.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
     if (ui4FltEspActivo?.wrap === wrap) ui4FltEspActivo = null;
@@ -18757,7 +19366,7 @@ function p4RecuadroAmbiente(e, datos = S.data) {
 }
 
 function p4ZonasEspacio(id, datos = S.data) {
-  if (datos === S.data && DB && !S.loaded[Z1_RUTA]) return [];
+  if (datos === S.data && DB && S.loaded[Z1_RUTA] !== true) return [];
   const E = datos.espacios || {};
   const e = E[id], piso = E[e?.padre], edificio = { ...E[piso?.padre], id: piso?.padre };
   const a = p4RecuadroAmbiente(e, datos);
@@ -18783,7 +19392,7 @@ function p4PlanoSelector(pisoId) {
   const pid = ui4PlanoDePiso(piso, espHijos(pisoId));
   const plano = S.data.planos?.[pid];
   const nivel = plano && z1Piso({ id: pid });
-  if (!nivel || DB && !S.loaded[Z1_RUTA]) return null;
+  if (!nivel || DB && S.loaded[Z1_RUTA] !== true) return null;
   const zonas = z1Zonas(nivel).filter(z => z.edificio === edificio);
   const img = /^LIM-(S2|S1|SM|P[1-5]|AZ)\.png$/.test(plano.img || '')
     ? 'planos/' + plano.img : imgSrc(plano.img) || 'planos/' + pid + '.png';
