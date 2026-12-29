@@ -1750,8 +1750,8 @@ function puLee(path,documento=false){
 function puHoja(hoja){
  const grupos={
   incidencias:/^(Fallas|Eventos|Evidencias|Cotizaciones|Comunicaciones|Compromisos)$/,
-  mantenimiento:/^(Sistemas|Equipos|Mantenimientos|PlanesPreventivos|Visitas)$/,
-  compras:/^(OrdenesCompra|OCItems|Presupuestos|SustentosOC|Sustentos|Costos|CierreEconomico)$/,
+  mantenimiento:/^(Sistemas|Equipos|Mantenimientos|PlanesPreventivos|Visitas|Tareas OT|Lecturas de uso)$/,
+  compras:/^(OrdenesCompra|OCItems|Presupuestos|SustentosOC|Sustentos|Costos|CierreEconomico|Comprobantes OC-OS)$/,
   inventario:/^(Tomas|Conteos|Sobrantes|Dudas|InformesInventario|ConciliacionNotas|RegistrosContables|AmbientesInventario|CR|AliasActivo)$/,
   patrimonio:/^(Bienes|Historial|Planos|Ambientes|AsignacionesBien|AtributosBien|Llaves|Cerraduras|MovimientosBienes|MovimientosLlaves)$/,
   control:/^(Obligaciones|DocumentosVigentes)$/,
@@ -1808,7 +1808,7 @@ function puPermiteAccion(a,id){
  if(a==='fRegistrarBienUI')return puNivel('patrimonio')===3;
  if(a==='fRegistrarEspacioUI')return S.admin;
  if(['fAgregar','fQuitar'].includes(a))return puNivel('incidencias')>=2;
- if(a==='n5Hallazgo')return puNivel('mantenimiento')>0&&puNivel('incidencias')>=2;
+ if(a==='otHallazgoTarea'||a==='n5Hallazgo')return puNivel('mantenimiento')>0&&puNivel('incidencias')>=2;
  if(/^l1(?:Prueba|Verificar|Etiqueta|Continuar)$/.test(a))return puNivel('patrimonio')>=2;
  if(E61_TECNICO.has(a))return puNivel('incidencias')>=2;
  if(RO_OK.includes(a)||I27_LECTURA.has(a))return true;
@@ -3238,20 +3238,23 @@ const ACT = {
   },
   mCompletar(id){
     exigirEscritura();const m=S.data.mantenimientos[id];if(!m||!ordenAbierta(m))return toast('La orden ya está cerrada.');const bienId=eqIdReal(m.equipoId||m.bienId),b=S.data.bienes[bienId]||(m.equipoId?eqGet(m.equipoId):null)||{},checklist=structuredClone(m.checklist||[]);
-    const f=S.data.fallas[m.fallaId],busqueda=bajaOTBusca(m,f,bienId),limitada=otTerminacionLimitada(f);
-    openForm({title:'Completar mantenimiento',note:limitada?'Con la nueva evaluación pendiente de autorización, las horas y ubicación del trabajo aparecerán como «Sin dato».':'',fields:[...otRealCampos(m),...(busqueda?[]:[F.condicion(b.condicion==='Por evaluar'?'Bueno':b.condicion),F.oper(b.oper==='No probado'?'Operativo':b.oper)]),...(checklist.length?[{k:'hechas',l:'Tareas realizadas (todas obligatorias)',t:'checks',full:true,v:checklist.flatMap((x,i)=>x.ok?[String(i)]:[]),opts:checklist.map((x,i)=>[String(i),x.t]),help:'Si una tarea no aplica, márcala y explica el motivo en el trabajo realizado.'}]:[]),{k:'trabajo',l:'Trabajo realizado',t:'textarea',req:true,full:true,v:m.trabajo||m.resultado||''},{k:'costo',l:'Costo (S/)',t:'number',v:m.costo??S.data.visitas?.[m.visitaId]?.costoPorUnidad,help:'Opcional, mayor o igual a cero.'},...(limitada?[]:ejecutorFields(m))],submit:async v=>{
+    const f=S.data.fallas[m.fallaId],busqueda=bajaOTBusca(m,f,bienId),limitada=otTerminacionLimitada(f),uso=usoConfiguracion(S.data.planesPreventivos?.[m.planId]);
+    openForm({title:'Completar mantenimiento',note:(limitada?'<p>Con la nueva evaluación pendiente de autorización, las horas y ubicación del trabajo aparecerán como «Sin dato».</p>':'')+(n2PendienteAutorizacion(f)?'<p>'+garantiaNotaPendiente(f,uso)+'</p>':''),fields:[...otRealCampos(m),...usoCierreCampos(m,f),...(n2PendienteAutorizacion(f)?[]:[garantiaCampo()]),...(busqueda?[]:[F.condicion(b.condicion==='Por evaluar'?'Bueno':b.condicion),F.oper(b.oper==='No probado'?'Operativo':b.oper)]),{k:'trabajo',l:'Trabajo realizado',t:'textarea',req:true,full:true,v:m.trabajo||m.resultado||''},{k:'costo',l:'Costo (S/)',t:'number',v:m.costo??S.data.visitas?.[m.visitaId]?.costoPorUnidad,help:'Opcional, mayor o igual a cero.'},...(limitada?[]:ejecutorFields(m))],submit:async v=>{
       exigirEscritura();const actual=S.data.mantenimientos[id];if(!actual||!ordenAbierta(actual))return {error:'La orden ya está cerrada.'};if(jsonEstable(actual.checklist||[])!==jsonEstable(checklist))return {error:'Las tareas cambiaron. Abre de nuevo la orden.'};
-      if(checklist.some((_,i)=>!(v.hechas||[]).includes(String(i))))return {error:'Marca todas las tareas antes de completar.'};if(v.costo!=null&&(!Number.isFinite(v.costo)||v.costo<0))return {error:'El costo debe ser un número mayor o igual a cero.'};const real=otRealDatos(v,actual,S.data.fallas[actual.fallaId]);if(!v.trabajo.trim())return {error:'Describe el trabajo realizado.'};
-      const ejecutor=limitada?{}:ejecutorValores(v);const parcial=await otGuardar(id,{estado:'completado',...real,resultado:v.trabajo,trabajo:v.trabajo,costo:v.costo,...ejecutor,...(busqueda?{}:{condFinal:v.condicion,operFinal:v.oper}),...(checklist.length?{checklist:checklist.map(x=>({...x,ok:true}))}:{})},actual);
+      const resultados=tareasValidar(checklist,v.resultadosTareas??tareasLeer($('#modal'),id));if(v.costo!=null&&(!Number.isFinite(v.costo)||v.costo<0))return {error:'El costo debe ser un número mayor o igual a cero.'};const real=otRealDatos(v,actual,S.data.fallas[actual.fallaId]);if(!v.trabajo.trim())return {error:'Describe el trabajo realizado.'};
+      const ejecutor=limitada?{}:ejecutorValores(v);const parcial=await otGuardar(id,{estado:'completado',...real,...garantiaOTDatos(v.garantiaHasta,real.fechaReal,S.data.fallas[actual.fallaId]),...(v.lecturaUso!=null&&v.lecturaUso!==''?{lecturaUso:{lecturaUso:v.lecturaUso,cambioMedidor:v.cambioMedidor,motivoLectura:v.motivoLectura,unidadLectura:uso?.unidad}}:{}),resultado:v.trabajo,trabajo:v.trabajo,costo:v.costo,...ejecutor,...(busqueda?{}:{condFinal:v.condicion,operFinal:v.oper}),...(checklist.length?{checklist:resultados}:{})},actual);
 
       if(!m.planId&&m.tipo==='Preventivo'&&m.per>0){const fp=addMonths(v.fechaReal,m.per);await put('mantenimientos',uid(),{bienId:m.bienId,equipoId:m.equipoId||null,...(m.espacioId?{espacioId:m.espacioId}:{}),tipo:'Preventivo',fechaProg:fp,descripcion:m.descripcion,...ejecutor,per:m.per,estado:'programado',creado:nowIso(),u:S.me||null,...(m.ejemplo?{ejemplo:true}:{})});toast(`Completado. Próximo preventivo: ${fmtD(fp)}.`);}else toast(parcial?'OT completada. Horas y ubicación: Sin dato.':'Mantenimiento completado.');
-      if(m.visitaId)setTimeout(()=>ppOfrecerAtraso(m.visitaId),0);
-      if(!busqueda&&v.oper==='Inoperativo'&&S.data.bienes[bienId]&&b.oper!=='Inoperativo'&&b.etapa!=='baja'&&puNivel('patrimonio')>=3){
-       setTimeout(()=>confirmBox('Actualizar operatividad',`¿Confirmas que ${bienLabel(b)} queda Inoperativo en su ficha?`,'Confirmar actualización',async()=>{
-        await otConfirmarInoperativo(bienId,b,id);toast('Operatividad actualizada.');
-       }),0);
-      }
+      setTimeout(()=>tareasOfrecerHallazgos([id],()=>{
+       if(m.visitaId)ppOfrecerAtraso(m.visitaId);
+       if(!busqueda&&v.oper==='Inoperativo'&&S.data.bienes[bienId]&&b.oper!=='Inoperativo'&&b.etapa!=='baja'&&puNivel('patrimonio')>=3){
+        confirmBox('Actualizar operatividad',`¿Confirmas que ${bienLabel(b)} queda Inoperativo en su ficha?`,'Confirmar actualización',async()=>{
+         await otConfirmarInoperativo(bienId,b,id);toast('Operatividad actualizada.');
+        });
+       }
+      }),0);
     }});ejecutorAjustar();
+    tareasMontar($('#mextra'),[{...m,id}]);
   },
 
   /* inventario */
@@ -5926,24 +5929,239 @@ function ppOfrecerAtraso(vid){
  ok:'Confirmar',submit:async v=>{if(v.decision!=='despues')await ppAtrasoGuardar(x,v.decision);}});
 }
 
+const USO_MODOS={fecha:'Por fecha',uso:'Por uso',primero:'Por fecha o por uso, lo que ocurra primero'};
+const USO_UNIDADES={km:'km',horas:'horas'};
+const USO_FALTA_LECTURA='Falta la lectura del último servicio';
+function usoConfiguracion(p){
+ const u=p?.uso;
+ return u&&['uso','primero'].includes(u.modo)&&Object.hasOwn(USO_UNIDADES,u.unidad)&&u.intervalo>0?u:null;
+}
+function usoFrecuenciaNombre(p){
+ const u=usoConfiguracion(p);
+ if(!u)return ppFrecuenciaNombre(p.frecuenciaMeses);
+ const intervalo=u.intervalo+' '+USO_UNIDADES[u.unidad];
+ return u.modo==='uso'?intervalo:ppFrecuenciaNombre(p.frecuenciaMeses)+' o '+intervalo;
+}
+function usoCamposPlan(p){
+ return [
+  {k:'vencimiento',l:'Vencimiento del plan',t:'select',v:p.uso?.modo||'fecha',opts:Object.entries(USO_MODOS),help:'Elige qué determina cuándo corresponde el mantenimiento.'},
+  {k:'unidadUso',l:'Unidad de lectura',t:'select',v:p.uso?.unidad,opts:[['','Elige la unidad'],...Object.entries(USO_UNIDADES)],help:'Usa la unidad que indica el medidor.'},
+  {k:'intervaloUso',l:'Intervalo de uso',t:'number',v:p.uso?.intervalo,help:'Escribe el intervalo definido por la SBP en la unidad seleccionada.'}
+ ];
+}
+function usoFormularioPlan(){
+ const modo=$('#ff-vencimiento'),fecha=$('#ff-frecuencia'),meses=$('#ff-frecuenciaMeses');
+ const porUso=['unidadUso','intervaloUso'].map(k=>$('#ff-'+k));
+ const ajustar=()=>{
+  const soloUso=modo.value==='uso';
+  fecha.disabled=soloUso;fecha.closest('.fld').hidden=soloUso;
+  meses.disabled=soloUso||fecha.value!=='otra';meses.required=!meses.disabled;
+  meses.closest('.fld').hidden=meses.disabled;
+  for(const el of porUso){
+   el.disabled=modo.value==='fecha';el.required=!el.disabled;el.closest('.fld').hidden=el.disabled;
+  }
+ };
+ modo.addEventListener('change',ajustar);
+ ajustar();
+}
+function usoValidarPlan(v){
+ if(v.vencimiento==='fecha')return null;
+ if(!['uso','primero'].includes(v.vencimiento)||!Object.hasOwn(USO_UNIDADES,v.unidadUso)||!Number.isFinite(v.intervaloUso)||v.intervaloUso<=0)
+  throw Error('Indica la unidad y un intervalo de uso mayor que cero.');
+ return {modo:v.vencimiento,unidad:v.unidadUso,intervalo:v.intervaloUso};
+}
+function usoBien(m){return eqIdReal(m.equipoId||m.bienId)||null;}
+function usoHistorial(p,ordenes){
+ return [...(p.lecturasUso||[]),...ordenes.flatMap(m=>m.estado==='completado'&&m.lecturaUso?[m.lecturaUso]:[])];
+}
+function usoVigentes(historial,orden=r=>r.orden||r.t){
+ const reemplazadas=new Set(historial.map(r=>r.corrigeId).filter(Boolean));
+ return historial.filter(r=>!reemplazadas.has(r.id)).sort((a,b)=>
+  a.fecha.localeCompare(b.fecha)||orden(a).localeCompare(orden(b))||a.id.localeCompare(b.id));
+}
+function usoEstadoBien(p,bienId,ordenes,historial,hoy=today()){
+ const u=usoConfiguracion(p);
+ if(!u)return null;
+ const fin=m=>otHora(m.terminoReal)||m.horaFinReal||'';
+ const ultima=ordenes.filter(m=>m.estado==='completado'&&e3FechaValida(m.fechaReal)).sort((a,b)=>
+  b.fechaReal.localeCompare(a.fechaReal)||fin(b).localeCompare(fin(a))||String(b.lecturaUso?.t||b.act||'').localeCompare(String(a.lecturaUso?.t||a.act||''))||
+  String(b.id||'').localeCompare(String(a.id||'')))[0];
+ const finServicio=ultima?.terminoReal&&fechaLima(ultima.terminoReal)===ultima.fechaReal?isoLima(ultima.terminoReal):null;
+ const lecturas=usoVigentes(historial.filter(r=>r.bienId===bienId&&r.unidad===u.unidad&&r.fecha<=hoy),
+  r=>finServicio&&r.otId===ultima.id?finServicio:r.orden||r.t);
+ const servicio=ultima&&lecturas.find(r=>r.otId===ultima.id);
+ const base=ultima?servicio:lecturas.find(r=>r.inicial);
+ const fechaVence=u.modo==='primero'&&ultima?ppFecha(ultima.fechaReal,p.frecuenciaMeses):null;
+ const estado={bienId,lecturas,ultimaLectura:lecturas.at(-1)||null,avance:null,venceUso:false,fechaVence,
+  venceFecha:!!fechaVence&&fechaVence<=hoy,faltaUltimo:!!ultima&&!servicio,ultimoServicioId:ultima?.id,ordenAbierta:ordenes.find(ordenAbierta)};
+ if(!base)return estado;
+ let inicio=base.valor,anterior=inicio,acumulado=0;
+ for(const r of lecturas.slice(lecturas.indexOf(base)+1)){
+  if(r.cambioMedidor){acumulado+=Math.max(0,anterior-inicio);inicio=r.valor;}
+  anterior=r.valor;
+ }
+ const avance=Number((acumulado+Math.max(0,anterior-inicio)).toPrecision(12));
+ return {...estado,avance,venceUso:avance>=u.intervalo};
+}
+function usoEstadoPlan(p,id,ordenes){
+ const porBien=new Map();
+ for(const m of ordenes)if(m.planId===id){
+  const bid=usoBien(m);
+  if(!porBien.has(bid))porBien.set(bid,[]);
+  porBien.get(bid).push(m);
+ }
+ const lecturas=usoHistorial(p,[...porBien.values()].flat());
+ return ppBienes(p).map(b=>({...usoEstadoBien(p,eqIdReal(b.id),porBien.get(eqIdReal(b.id))||[],lecturas),nombre:otNombre(referenciaOT(b.id))}));
+}
+function usoEstadoTexto(e,u){
+ if(e.faltaUltimo)return USO_FALTA_LECTURA;
+ if(e.avance==null)return 'Sin lectura';
+ return (e.venceUso?'Vencido por uso · ':'')+e.avance+' de '+u.intervalo+' '+USO_UNIDADES[u.unidad];
+}
+function usoEnlaceServicio(e){
+ return S.admin&&!S.readonly&&e.faltaUltimo&&e.ultimoServicioId?
+  n2Boton('fVerOT',e.ultimoServicioId,'Ver OT '+esc(e.ultimoServicioId),'Abre la orden para agregar la lectura del servicio.','link'):'';
+}
+function usoPlanDetalle(p,id){
+ const u=usoConfiguracion(p);
+ if(!u)return '';
+ const datos=usoEstadoPlan(p,id,mants()),historial=usoHistorial(p,mants().filter(m=>m.planId===id));
+ const vigentes=new Set(usoVigentes(historial).map(r=>r.id));
+ return `<h3>Mantenimiento por uso</h3><p class="help">Antes del primer servicio, el uso se cuenta desde la lectura inicial. Después, se cuenta desde la lectura del último servicio.</p>
+ ${S.admin&&!S.readonly&&datos.length?n2Boton('ppLecturaUso',id,'Registrar lectura','Registra una lectura inicial o una lectura del medidor.'):''}
+ <ul>${datos.map(e=>`<li>${esc(e.nombre)} · ${esc(usoEstadoTexto(e,u))}${e.fechaVence?' · Vence por fecha el '+fmtD(e.fechaVence):''}
+ ${usoEnlaceServicio(e)}</li>`).join('')}</ul>
+ ${historial.length?`<details><summary>Historial de lecturas</summary><div class="tbl-wrap"><table><thead><tr><th>Bien</th><th>Fecha</th><th>Lectura</th><th>Detalle</th><th></th></tr></thead><tbody>
+ ${[...historial].reverse().map(r=>`<tr><td>${esc(otNombre({bienId:r.bienId}))}</td><td>${fmtD(r.fecha)}</td><td>${esc(r.valor+' '+r.unidad)}</td>
+ <td>${esc([r.inicial?'Inicial':'',r.otId?'Servicio '+r.otId:'',r.cambioMedidor?'Cambio de medidor':'',r.nota,r.corrigeId?'Corrección':'',vigentes.has(r.id)?'':'Corregida'].filter(Boolean).join(' · '))}</td>
+ <td>${S.admin&&!S.readonly&&vigentes.has(r.id)&&r.unidad===u.unidad?`<button type="button" class="btn sm" data-act="ppLecturaUso" data-id="${esc(id)}" data-corrige="${esc(r.id)}">Corregir</button>`:''}</td></tr>`).join('')}
+ </tbody></table></div></details>`:''}`;
+}
+function usoAvisosInicio(){
+ const planes=planesPreventivos().filter(p=>p.activo!==false&&usoConfiguracion(p));
+ if(!planes.length)return '';
+ const ordenes=mants();
+ const estados=planes.flatMap(p=>usoEstadoPlan(p,p.id,ordenes).map(e=>({p,e})));
+ const vencidos=estados.filter(({e})=>e.venceUso).map(({p,e})=>`<li>${n2Boton('v2Plan',p.id,esc(p.nombre+' · '+e.nombre),'Abre el detalle del plan.','link')} · ${esc(usoEstadoTexto(e,p.uso))}${e.ordenAbierta?' · OT programada':''}</li>`);
+ const pendientes=estados.filter(({e})=>e.faltaUltimo).map(({p,e})=>`<li>${esc(p.nombre+' · '+e.nombre)} ${usoEnlaceServicio(e)}</li>`);
+ const seccion=(titulo,filas)=>filas.length?`<section class="card"><h3>${titulo}</h3><ul>${filas.join('')}</ul></section>`:'';
+ return seccion('Mantenimiento vencido por uso',vencidos)+seccion(USO_FALTA_LECTURA,pendientes);
+}
+function usoCamposLectura(u,{cierre=false,r=null}={}){
+ return [
+  {k:'lecturaUso',l:'Lectura ('+USO_UNIDADES[u.unidad]+')',t:'number',v:r?.valor,req:!cierre,help:cierre?'Escribe la lectura del día del trabajo. Si no la tienes, puedes completar la orden.':'Valor que indica el medidor. Puede ser cero.'},
+  {k:'cambioMedidor',l:'Cambio de medidor',t:'select',v:r?.cambioMedidor?'si':'no',opts:[['no','No'],['si','Sí']],help:'Selecciona Sí si el conteo continúa desde un medidor nuevo.'},
+  {k:'motivoLectura',l:'Motivo de la lectura',v:r?.nota,full:true,help:'Obligatorio si la lectura es menor, cambió el medidor o estás corrigiendo una lectura.'}
+ ];
+}
+function usoNuevaLectura(v,r,historial){
+ const valor=Number(v.lecturaUso),nota=String(v.motivoLectura||'').trim(),cambioMedidor=v.cambioMedidor==='si';
+ if(v.lecturaUso==null||v.lecturaUso===''||!Number.isFinite(valor)||valor<0||!fechaHecho(r.fecha))
+  throw Error('Indica una lectura válida y una fecha hasta hoy en Lima.');
+ const vigentes=usoVigentes(historial.filter(a=>a.bienId===r.bienId&&a.unidad===r.unidad&&a.fecha<=r.fecha));
+ const corregida=r.corrigeId&&vigentes.find(a=>a.id===r.corrigeId);
+ if(r.corrigeId&&!corregida)throw Error('La lectura ya cambió. Abre nuevamente el historial.');
+ const anterior=corregida?vigentes[vigentes.indexOf(corregida)-1]:vigentes.at(-1);
+ if((cambioMedidor||corregida||anterior&&valor<anterior.valor)&&!nota)
+  throw Error('Escribe el motivo de la lectura menor, del cambio de medidor o de la corrección.');
+ if(r.inicial&&vigentes.some(a=>a.inicial&&a.id!==r.corrigeId))throw Error('El bien ya tiene una lectura inicial en esa unidad.');
+ if(nota.length>300)throw Error('El motivo admite hasta 300 caracteres.');
+ return {...r,valor,...(nota?{nota}:{}),...(cambioMedidor?{cambioMedidor:true}:{})};
+}
+function usoRefsOT(m,id){
+ if(!m?.planId||!usoBien(m))return [];
+ return ['planesPreventivos/'+m.planId,...mants().filter(a=>a.planId===m.planId&&a.id!==id&&usoBien(a)===usoBien(m))
+  .map(a=>'mantenimientos/'+a.id)];
+}
+function usoCierreDatos(v,m,id,f,fecha,docs){
+ const lectura=v.lecturaUso;
+ if(lectura==null||lectura==='')return {};
+ if(n2PendienteAutorizacion(f))throw Error('Agrega la lectura después de regularizar la autorización.');
+ const plan=docs['planesPreventivos/'+m.planId],u=usoConfiguracion(plan);
+ if(!u||v.unidadLectura!==u.unidad)throw Error('La unidad de lectura del plan cambió. Abre de nuevo la orden.');
+ const bienId=usoBien(m);
+ if(!bienId)throw Error('La orden no identifica el bien de la lectura.');
+ const ordenes=Object.entries(docs).filter(([p,a])=>p.startsWith('mantenimientos/')&&a?.planId===m.planId).map(([,a])=>a);
+ return {lecturaUso:usoNuevaLectura(v,{id:'servicio-'+id,otId:id,bienId,unidad:u.unidad,fecha,u:S.me,t:nowIso()},usoHistorial(plan,ordenes))};
+}
+function usoCierreCampos(m,f){
+ const u=usoConfiguracion(S.data.planesPreventivos?.[m.planId]);
+ return u&&!n2PendienteAutorizacion(f)?usoCamposLectura(u,{cierre:true}):[];
+}
+async function usoGuardarLectura(id,datos,lecturaId){
+ exigirAdmin();
+ const bienId=datos.bienId;
+ const refs=['planesPreventivos/'+id,...mants().filter(m=>m.planId===id&&usoBien(m)===bienId).map(m=>'mantenimientos/'+m.id)];
+ return transaccionCR(refs,([p,...ordenes])=>{
+  exigirAdmin();
+  const u=usoConfiguracion(p);
+  if(!u||u.unidad!==datos.unidad||!ppBienes(p).some(b=>eqIdReal(b.id)===bienId))throw Error('El bien o la unidad del plan cambió.');
+  const historial=usoHistorial(p,ordenes.filter(Boolean));
+  if(historial.some(r=>r.id===lecturaId))return {value:lecturaId,writes:[]};
+  const servicio=datos.servicio&&ordenes[refs.indexOf('mantenimientos/'+datos.servicio)-1];
+  if(datos.servicio&&(!servicio||servicio.estado!=='completado'||servicio.lecturaUso||historial.some(r=>r.otId===datos.servicio)))throw Error('La orden ya tiene una lectura o dejó de estar disponible.');
+  if(servicio?.fallaId&&n2PendienteAutorizacion(S.data.fallas[servicio.fallaId]))throw Error('Agrega la lectura después de regularizar la autorización.');
+  const anterior=datos.corrigeId?usoVigentes(historial).find(r=>r.id===datos.corrigeId&&r.bienId===bienId&&r.unidad===u.unidad):null;
+  if(datos.corrigeId&&!anterior)throw Error('La lectura ya cambió. Abre nuevamente el historial.');
+  const r={id:lecturaId,bienId,unidad:u.unidad,u:S.me,t:nowIso(),fecha:anterior?.fecha||servicio?.fechaReal||datos.fecha,
+   ...(servicio?{otId:datos.servicio}:{}),
+   ...(anterior?{corrigeId:anterior.id,orden:anterior.orden||anterior.t,...(anterior.otId?{otId:anterior.otId}:{})}:{}),
+   ...((anterior?anterior.inicial:datos.claseLectura==='inicial')?{inicial:true}:{})};
+  const lectura=usoNuevaLectura(datos,r,historial);
+  return {value:lecturaId,writes:[[refs[0],{...p,lecturasUso:[...(p.lecturasUso||[]),lectura]}]]};
+ });
+}
+function usoDetalleOT(m,id){
+ const p=S.data.planesPreventivos?.[m.planId],u=usoConfiguracion(p);
+ if(!u||m.estado!=='completado'||!usoBien(m))return '';
+ const vigente=usoVigentes(usoHistorial(p,[m])).find(r=>r.otId===id&&r.unidad===u.unidad);
+ if(vigente)return '<p>Lectura del servicio · '+esc(vigente.valor+' '+vigente.unidad)+'</p>';
+ const puede=S.admin&&!S.readonly&&!m.lecturaUso&&!n2PendienteAutorizacion(S.data.fallas?.[m.fallaId]);
+ return `<p>${USO_FALTA_LECTURA}</p>${puede?`<button type="button" class="btn sm" data-act="ppLecturaUso" data-id="${esc(m.planId)}" data-servicio="${esc(id)}">Agregar lectura del servicio</button>`:''}`;
+}
+ACT.ppLecturaUso=(id,el)=>{
+ exigirAdmin();
+ const p=S.data.planesPreventivos[id],u=usoConfiguracion(p);
+ if(!u)return;
+ const r=el?.dataset.corrige&&usoVigentes(usoHistorial(p,mants().filter(m=>m.planId===id))).find(r=>r.id===el.dataset.corrige);
+ const servicio=el?.dataset.servicio,ot=servicio&&S.data.mantenimientos[servicio];
+ const bienes=ppBienes(p),lecturaId=uid();
+ openForm({title:r?'Corregir lectura':'Registrar lectura',note:ot?`<p>${esc(otNombre(ot))} · ${fmtD(ot.fechaReal)}. Indica la lectura del día del servicio.</p>`:r?`<p>${esc(otNombre({bienId:r.bienId}))} · ${fmtD(r.fecha)}. La lectura anterior queda en el historial.</p>`:'',
+  fields:[...(r||ot?[]:[
+   {k:'bienId',l:'Bien o equipo',t:'select',opts:[['','Elige el bien o equipo'],...bienes.map(b=>[eqIdReal(b.id),otNombre(referenciaOT(b.id))])],req:true,help:'Selecciona el bien cuyo medidor se leyó.'},
+   {k:'fecha',l:'Fecha de la lectura',t:'date',v:today(),req:true,help:'Usa la fecha en que se tomó la lectura, hasta hoy.'},
+   {k:'claseLectura',l:'Clase de lectura',t:'select',opts:[['normal','Lectura del medidor'],['inicial','Lectura inicial']],help:'Registra una inicial por bien para empezar a contar el uso.'}
+  ]),...usoCamposLectura(u,{r})],
+  submit:async v=>{
+   await usoGuardarLectura(id,{...v,bienId:r?.bienId||(ot?usoBien(ot):v.bienId),unidad:u.unidad,corrigeId:r?.id,servicio},lecturaId);
+   toast('Lectura guardada.');setTimeout(()=>ppFicha(id),0);
+  }
+ });
+ if($('#ff-fecha'))$('#ff-fecha').max=today();
+};
+ADMIN_ACT.add('ppLecturaUso');
+
 function ppBienes(p){return alcanceObjetivos(p);}
-function vPlanes(){return `<div class="row between"><h2>Planes preventivos</h2><button class="btn" data-act="ppArchivo">Programa anual</button>${S.admin&&!S.readonly?'<div class="row"><button class="btn" data-act="ppNuevo">Nuevo plan</button><button class="btn primary" data-act="ppGenerar">Programar el año</button><button class="btn" data-act="ppProponerVisita">Proponer próximas visitas</button></div>':''}</div><div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>Plan / Tipo</th><th>Frecuencia</th><th>Tareas</th><th>Ejecutor por defecto</th><th>Bienes / equipos</th><th>Estado</th><th></th></tr></thead><tbody>${planesPreventivos().map(p=>`<tr data-v2-abrir="v2Plan" data-id="${esc(p.id)}"><td><button type="button" class="btn link" data-act="v2Plan" data-id="${esc(p.id)}">${esc(p.nombre)}</button> <div class="small muted">${esc(alcanceNombre(p))}</div></td><td data-orden-valor="${esc(p.frecuenciaMeses??'')}">${esc(ppFrecuenciaNombre(p.frecuenciaMeses))}</td><td>${esc((p.tareas||[]).join(' · '))}</td><td>${esc(peNombre(p.personaId)||S.data.proveedores?.[p.proveedorId]?.nombre||p.tecnico||'Sin asignar')}</td><td class="num">${ppBienes(p).length}</td><td>${p.activo===false?'Inactivo':'Activo'}</td><td>${S.admin&&!S.readonly?`<button class="btn sm" data-act="ppEditar" data-id="${esc(p.id)}">Editar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No hay planes preventivos.</td></tr>'}</tbody></table></div></div>`;}
-function planForm(id){exigirAdmin();const p=S.data.planesPreventivos?.[id]||{};openForm({title:id?'Editar plan preventivo':'Nuevo plan preventivo',fields:[{k:'nombre',l:'Nombre',req:true,v:p.nombre,full:true},{k:'tipoBienId',l:'Tipo de bien',t:'select',v:p.tipoBienId,opts:[['','Elige un tipo'],...tiposBien().filter(t=>t.activo!==false||t.id===p.tipoBienId).map(t=>[t.id,t.nombre])]},{k:'modo',l:'Alcance',t:'select',v:p.alcance?.modo||'tipo',opts:[['tipo','Por tipo de bien'],['sistema','Por sistema'],['lista','Solo la lista incluida']]},{k:'sistemaId',l:'Sistema',t:'select',v:p.alcance?.sistemaId||'',opts:[['','Elige un sistema'],...sistemas().map(x=>[x.id,sisNombreVisible(x)])]},{k:'tiposEquipo',l:'Tipos de equipo (códigos separados por coma; vacío = todos)',v:(p.alcance?.tiposEquipo||[]).join(', ')},...ppFrecuenciaCampos(p.frecuenciaMeses||1),{k:'tareas',l:'Tareas (una por línea)',t:'textarea',req:true,full:true,v:(p.tareas||[]).join('\n')},...ejecutorFields(p,true),...n5CierreFields(p),{k:'activo',l:'Estado',t:'select',opts:[['si','Activo'],['no','Inactivo']],v:p.activo===false?'no':'si'}],submit:async v=>{
- exigirAdmin();const tipo=S.data.tiposBien?.[v.tipoBienId];if(v.modo==='tipo'&&(!tipo||tipo._del))return {error:'Elige un tipo de bien.'};if(v.modo==='sistema'&&!S.data.sistemas[v.sistemaId])return {error:'Elige un sistema.'};const frecuenciaMeses=ppFrecuenciaValor(v);const tareas=v.tareas.split('\n').map(t=>t.trim()).filter(Boolean);if(!tareas.length)return {error:'Escribe al menos una tarea.'};
- const alcance={modo:v.modo,sistemaId:v.sistemaId||null,tiposEquipo:v.tiposEquipo.split(',').map(t=>t.trim().toUpperCase()).filter(Boolean),incluir:S.ppDraft.incluir,excluir:S.ppDraft.excluir};if(alcance.modo==='sistema'&&alcance.tiposEquipo.some(t=>!eqTipos(S.data.sistemas[v.sistemaId].tipo)[t]))return {error:'Revisa los códigos de tipo de equipo.'};const d={...n5PoliticaDatos(p,v),alcance,nombre:v.nombre.trim(),tipoBienId:v.tipoBienId||null,frecuenciaMeses,tareas,...ejecutorValores(v),activo:v.activo==='si',act:nowIso()};if(!d.nombre)return {error:'Escribe el nombre.'};
- if(id)await patch('planesPreventivos',id,d);else{const nuevo=siguienteCatalogo('planesPreventivos','PP');await transaccionCR(['planesPreventivos/'+nuevo],([actual])=>{exigirAdmin();if(actual)throw new Error('Otro usuario creó un plan. Guarda otra vez.');return {writes:[['planesPreventivos/'+nuevo,{...d,creado:nowIso()}]]};});}toast('Plan guardado.');}});S.ppDraft=structuredClone({incluir:p.alcance?.incluir||[],excluir:p.alcance?.excluir||[]});ppSelectorPintar();ppFrecuenciaFormulario();ejecutorAjustar();}
+function vPlanes(){return `<div class="row between"><h2>Planes preventivos</h2><button class="btn" data-act="ppArchivo">Programa anual</button>${S.admin&&!S.readonly?'<div class="row"><button class="btn" data-act="ppNuevo">Nuevo plan</button><button class="btn primary" data-act="ppGenerar">Programar el año</button><button class="btn" data-act="ppProponerVisita">Proponer próximas visitas</button></div>':''}</div><div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>Plan / Tipo</th><th>Frecuencia</th><th>Tareas</th><th>Ejecutor por defecto</th><th>Bienes / equipos</th><th>Estado</th><th></th></tr></thead><tbody>${planesPreventivos().map(p=>`<tr data-v2-abrir="v2Plan" data-id="${esc(p.id)}"><td><button type="button" class="btn link" data-act="v2Plan" data-id="${esc(p.id)}">${esc(p.nombre)}</button> <div class="small muted">${esc(alcanceNombre(p))}</div></td><td data-orden-valor="${esc(p.frecuenciaMeses??'')}">${esc(usoFrecuenciaNombre(p))}</td><td>${esc((p.tareas||[]).join(' · '))}</td><td>${esc(peNombre(p.personaId)||S.data.proveedores?.[p.proveedorId]?.nombre||p.tecnico||'Sin asignar')}</td><td class="num">${ppBienes(p).length}</td><td>${p.activo===false?'Inactivo':'Activo'}</td><td>${S.admin&&!S.readonly?`<button class="btn sm" data-act="ppEditar" data-id="${esc(p.id)}">Editar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No hay planes preventivos.</td></tr>'}</tbody></table></div></div>`;}
+function planForm(id){exigirAdmin();const p=S.data.planesPreventivos?.[id]||{};openForm({title:id?'Editar plan preventivo':'Nuevo plan preventivo',fields:[{k:'nombre',l:'Nombre',req:true,v:p.nombre,full:true},{k:'tipoBienId',l:'Tipo de bien',t:'select',v:p.tipoBienId,opts:[['','Elige un tipo'],...tiposBien().filter(t=>t.activo!==false||t.id===p.tipoBienId).map(t=>[t.id,t.nombre])]},{k:'modo',l:'Alcance',t:'select',v:p.alcance?.modo||'tipo',opts:[['tipo','Por tipo de bien'],['sistema','Por sistema'],['lista','Solo la lista incluida']]},{k:'sistemaId',l:'Sistema',t:'select',v:p.alcance?.sistemaId||'',opts:[['','Elige un sistema'],...sistemas().map(x=>[x.id,sisNombreVisible(x)])]},{k:'tiposEquipo',l:'Tipos de equipo (códigos separados por coma; vacío = todos)',v:(p.alcance?.tiposEquipo||[]).join(', ')},...usoCamposPlan(p),...ppFrecuenciaCampos(p.frecuenciaMeses||1),{k:'tareas',l:'Tareas (una por línea)',t:'textarea',req:true,full:true,v:(p.tareas||[]).join('\n')},...ejecutorFields(p,true),...n5CierreFields(p),{k:'activo',l:'Estado',t:'select',opts:[['si','Activo'],['no','Inactivo']],v:p.activo===false?'no':'si'}],submit:async v=>{
+ exigirAdmin();const tipo=S.data.tiposBien?.[v.tipoBienId];if(v.modo==='tipo'&&(!tipo||tipo._del))return {error:'Elige un tipo de bien.'};if(v.modo==='sistema'&&!S.data.sistemas[v.sistemaId])return {error:'Elige un sistema.'};const uso=usoValidarPlan(v),frecuenciaMeses=uso?.modo==='uso'?null:ppFrecuenciaValor(v);const tareas=v.tareas.split('\n').map(t=>t.trim()).filter(Boolean);if(!tareas.length)return {error:'Escribe al menos una tarea.'};
+ const alcance={modo:v.modo,sistemaId:v.sistemaId||null,tiposEquipo:v.tiposEquipo.split(',').map(t=>t.trim().toUpperCase()).filter(Boolean),incluir:S.ppDraft.incluir,excluir:S.ppDraft.excluir};if(alcance.modo==='sistema'&&alcance.tiposEquipo.some(t=>!eqTipos(S.data.sistemas[v.sistemaId].tipo)[t]))return {error:'Revisa los códigos de tipo de equipo.'};const d={...n5PoliticaDatos(p,v),alcance,nombre:v.nombre.trim(),tipoBienId:v.tipoBienId||null,frecuenciaMeses,uso,tareas,...ejecutorValores(v),activo:v.activo==='si',act:nowIso()};if(!d.nombre)return {error:'Escribe el nombre.'};
+ if(id)await transaccionCR(['planesPreventivos/'+id],([actual])=>{exigirAdmin();if(!actual||jsonEstable(ppEsencial(actual))!==jsonEstable(ppEsencial(p)))throw Error('El plan cambió. Ábrelo de nuevo.');return {writes:[['planesPreventivos/'+id,{...actual,...d}]]};});else{const nuevo=siguienteCatalogo('planesPreventivos','PP');await transaccionCR(['planesPreventivos/'+nuevo],([actual])=>{exigirAdmin();if(actual)throw new Error('Otro usuario creó un plan. Guarda otra vez.');return {writes:[['planesPreventivos/'+nuevo,{...d,creado:nowIso()}]]};});}toast('Plan guardado.');}});S.ppDraft=structuredClone({incluir:p.alcance?.incluir||[],excluir:p.alcance?.excluir||[]});ppSelectorPintar();ppFrecuenciaFormulario();usoFormularioPlan();ejecutorAjustar();}
 function ppPropuesta(ids,desde){
  const M=mants().filter(m=>!m._del),anuales=visitas().filter(v=>v.programaAnio&&!ppAnuladaPrevista(v));return ids.map(id=>{const plan=S.data.planesPreventivos?.[id];if(!plan||plan._del||plan.activo===false)return null;const p=ppEsencial(plan),B=ppBienes(plan),ordenes=[];
  for(const b of B){const historial=M.filter(m=>m.planId===id&&objetivoClaveOT(m)===objetivoClave(b));if(historial.some(ordenAbierta))continue;
- const ultima=historial.filter(m=>m.estado==='completado'&&e3FechaValida(m.fechaReal)).sort((a,b)=>b.fechaReal.localeCompare(a.fechaReal)||b.id.localeCompare(a.id))[0];const fecha=ultima?ppFecha(ultima.fechaReal,p.frecuenciaMeses):desde;
- if(anuales.some(v=>v.planId===id&&ppVisitaDentroPrograma(v,ppAnio(fecha))))continue;
+ const ultima=historial.filter(m=>m.estado==='completado'&&e3FechaValida(m.fechaReal)).sort((a,b)=>b.fechaReal.localeCompare(a.fechaReal)||b.id.localeCompare(a.id))[0];const u=usoConfiguracion(plan),porUso=u?usoEstadoBien(plan,eqIdReal(b.id),historial,usoHistorial(plan,historial)):null;
+ if(u?.modo==='uso'&&!porUso.venceUso)continue;
+ const porFecha=ultima&&u?.modo!=='uso'?ppFecha(ultima.fechaReal,p.frecuenciaMeses):desde;
+ const fecha=porUso?.venceUso&&desde<porFecha?desde:porFecha;
+ if(!porUso?.venceUso&&anuales.some(v=>v.planId===id&&ppVisitaDentroPrograma(v,ppAnio(fecha))))continue;
  ordenes.push({id:'MP-'+encodeURIComponent(id)+'-'+(b.clase==='equipo'?'EQ-':'')+encodeURIComponent(eqIdReal(b.id))+'-'+historial.length,...referenciaOT(b.id),fechaProg:fecha,objetivo:objetivoFoto(b)});}
  const fechas=ordenes.map(o=>o.fechaProg).sort(),claves=new Set(B.map(objetivoClave));
  const fuera=M.filter(m=>m.planId===id&&ordenAbierta(m)&&!claves.has(objetivoClaveOT(m))).map(m=>({id:m.id,objetivo:otNombre(m),estado:m.estado,visitaId:m.visitaId||null}));
  const contratosPorFecha=Object.fromEntries([...new Set(fechas)].map(f=>[f,contratoVigente(id,f)]));
  return {id,p,bienes:B.length,ordenes,fuera,contratosPorFecha,contratoRevision:S.data.config?.controlContratos?.revision||0,primera:fechas[0]||'',ultima:fechas.at(-1)||''};}).filter(Boolean);
 }
-const ppEsencial=p=>p&&{nombre:p.nombre||'',tipoBienId:p.tipoBienId||'',alcance:alcanceNormal(p),frecuenciaMeses:Number(p.frecuenciaMeses)||0,tareas:(p.tareas||[]).map(String),personaId:p.personaId||null,proveedorId:p.proveedorId||null,tecnico:p.tecnico||'',activo:p.activo!==false,...(p.exigeCierre?{exigeCierre:p.exigeCierre}:{}),...(p.verificacionIndividual?{verificacionIndividual:true}:{})};
+const ppEsencial=p=>p&&{nombre:p.nombre||'',tipoBienId:p.tipoBienId||'',alcance:alcanceNormal(p),frecuenciaMeses:Number(p.frecuenciaMeses)||0,...(usoConfiguracion(p)?{uso:p.uso}:{}),tareas:(p.tareas||[]).map(String),personaId:p.personaId||null,proveedorId:p.proveedorId||null,tecnico:p.tecnico||'',activo:p.activo!==false,...(p.exigeCierre?{exigeCierre:p.exigeCierre}:{}),...(p.verificacionIndividual?{verificacionIndividual:true}:{})};
 function ppProgreso(d,n,f){modalProgress(`${d} de ${n} visitas procesadas${f?' · '+f+' con error':''}`);}
 function visitaId(plan,fecha){return 'VI-'+encodeURIComponent(plan)+'-'+fecha;}
 function ppGrupos(Q){return Q.flatMap(x=>[...new Set(x.ordenes.map(o=>o.fechaProg))].map(fecha=>({x,fecha,ordenes:x.ordenes.filter(o=>o.fechaProg===fecha)})));}
@@ -6163,7 +6381,7 @@ Object.assign(ACT,{
  ppNuevo(){planForm();},ppEditar(id){planForm(id);},
  ppGenerar(){
   exigirAdmin();
-  const P=planesPreventivos().filter(p=>p.activo!==false);
+  const P=planesPreventivos().filter(p=>p.activo!==false&&usoConfiguracion(p)?.modo!=='uso');
   openForm({title:'Programar el año',alGuardarPaso:'cerrar',fields:[{k:'plan',l:'Plan preventivo',t:'select',req:true,opts:[['','Elige un plan'],...P.map(p=>[p.id,p.nombre])]}],
    ok:'Continuar',submit:v=>{ppProgramarForm(v.plan);return {keep:true};}});
  },
@@ -6178,7 +6396,7 @@ Object.assign(ACT,{
    ppVistaPrevia(v.planes,v.desde);return {keep:true};
   }});
  },
- ppProgramar(id){ppProgramarForm(id);},
+ ppProgramar(id){exigirAdmin();if(usoConfiguracion(S.data.planesPreventivos[id])?.modo==='uso')return ppVistaPrevia([id],today());ppProgramarForm(id);},
  ppPreparar(id){
   exigirAdmin();
   confirmBox('Preparar visita','Se crearán las OT y, si hay contrato vigente, una OS en borrador.','Preparar visita',async()=>{
@@ -6189,7 +6407,7 @@ Object.assign(ACT,{
  v2Plan(id){ppFicha(id);},
  fAgregar(){exigirEscritura();const q=norm($('#f-buscar').value),x=objetivos().find(x=>norm(x.codigo)===q||x.codCont&&norm(x.codCont)===q);const err=$('#ferr');let motivo='';if(!x||x.etapa==='baja')motivo='Elige un bien o equipo disponible del buscador.';else if(S.fDraft.includes(x.id))motivo='No se permiten bienes duplicados.';else if(S.fDraft.length>=50)motivo='Elige entre 1 y 50 bienes o equipos.';if(motivo){err.textContent=motivo;err.hidden=false;return;}err.hidden=true;S.fDraft.push(x.id);$('#f-buscar').value='';fallaSeleccionPintar();},
  fQuitar(i){exigirEscritura();S.fDraft.splice(Number(i),1);fallaSeleccionPintar();},
- fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:id,note:`${correoBoton('ot',id)}<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${esc(MEST[m.estado]?.l||m.estado)} · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(f.id)}</button></p>`).join('')}${m.costo!=null?`<p>Costo registrado ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
+ fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:id,note:`${correoBoton('ot',id)}<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}${tareasDetalle(m,id)}${usoDetalleOT(m,id)}${garantiaDetalle('ot',m,id)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${esc(MEST[m.estado]?.l||m.estado)} · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(f.id)}</button></p>`).join('')}${m.costo!=null?`<p>Costo registrado ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
 });
 for(const n of ['prNuevo','prEditar','prDesactivar','ppNuevo','ppEditar','ppGenerar','ppProponerVisita','ppProgramar','ppPreparar','ppMoverVisitas','viAnular','fAceptar','fDescartar','fCrearOS','fNuevaOT'])ADMIN_ACT.add(n);
 RO_OK.push('v2Plan','fFiltro','fFiltroIr','fSeguimiento','fVerOT');
@@ -6487,10 +6705,127 @@ function ocAprobarForm(id){exigirAdmin();const esperada=structuredClone(S.data.o
  });toast('Orden aprobada.');}});
  if(esperada.clase==='OS')cuMontarAdvertencia(()=>cuProveedorRiesgos(esperada.proveedorId,contratoProveedor));
 }
-async function ocConformidadForm(id){exigirAdmin();const o=S.data.ordenesCompra?.[id],os=o?.clase==='OS';
- const periodo=o?.periodoId?await leerCR(cePeriodos(o.contratoId)+'/'+o.periodoId):null;openForm({title:'Registrar conformidad',fields:[{k:'fecha',l:'Fecha de conformidad',t:'date',v:today(),req:true},{k:'texto',l:'Conformidad',t:'textarea',full:true,req:true,v:periodo?ceTextoOS({...periodo,id:o.periodoId}):''},...(os?[{k:'actaFirmada',l:'Acta de conformidad',t:'checks',full:true,req:true,opts:[['si','Acta firmada por la jefatura recibida']]}]:[])],ok:'Marcar atendida',submit:async v=>{exigirAdmin();if(!e3FechaValida(v.fecha)||!v.texto.trim())return {error:'Indica una fecha válida y la conformidad.'};await ecoTransaccion(['ordenesCompra/'+id],([o])=>{exigirAdmin();if(!o||o.estado!=='aprobada')throw new Error('Solo se registra conformidad de una orden aprobada.');if(!fechaHecho(v.fecha))throw Error('La fecha de conformidad debe ser válida y hasta hoy en Lima.');if(o.clase==='OS'&&!(v.actaFirmada||[]).includes('si'))throw new Error('Confirma que se recibió el acta firmada por la jefatura.');return {writes:[['ordenesCompra/'+id,{...o,estado:'atendida',conformidad:{fecha:v.fecha,texto:v.texto.trim(),u:S.me,actaFirmada:o.clase==='OS'},...(o.periodoId?{ceAtencionSello:ceSello()}:{})}]]};});toast('Orden atendida.');}});}
+const COMPROBANTE_CONCEPTOS={adelanto:'Adelanto',saldo:'Saldo',total:'Total',otro:'Otro'};
+function ordenPermiteAnexo(o,id,f=S.data.fallas?.[o?.fallaId]){
+ if(!o||o._del||o.periodoId||S.readonly||puNivel('compras')<3)return false;
+ if((o.mantenimientoId||o.visitaId)&&puNivel('mantenimiento')<1)return false;
+ if(o.fallaId&&(puNivel('incidencias')<1||f?._del||f?.estado!=='aceptada'||n2PendienteAutorizacion(f)||
+  (f.clase==='incidencia'&&n2Etapa(f)!=='en_atencion')||!f.osIds?.includes(id)))return false;
+ return ['aprobada','atendida'].includes(o.estado)?S.admin:o.estado==='borrador'&&(S.admin||!o.fallaId);
+}
+function comprobanteCentimos(v){
+ const s=String(v??'').trim();
+ if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))throw Error('Escribe un importe en soles con hasta dos decimales.');
+ return ecoCent(s.replace(',','.'));
+}
+function comprobanteDinero(c){
+ const n=c<0n?-c:c;
+ return (c<0n?'−':'')+'S/ '+(n/100n).toLocaleString('es-PE')+'.'+String(n%100n).padStart(2,'0');
+}
+function comprobanteSuma(o){
+ return (o.comprobantes||[]).reduce((s,c)=>c.anulacion?s:s+BigInt(c.importeCentimos),0n);
+}
+function comprobanteDuplicados(id,proveedorId,d){
+ const clave=c=>[c.tipo,c.serie,c.numero].map(v=>norm(String(v||'').trim())).join('\n');
+ return ecoOrdenes().filter(o=>o.id!==id&&o.proveedorId===proveedorId&&(o.comprobantes||[]).some(c=>clave(c)===clave(d)));
+}
+function comprobanteAviso(id,proveedorId,v){
+ if(!v.tipo||!v.serie||!v.numero)return '';
+ const L=comprobanteDuplicados(id,proveedorId,v);
+ return L.length?'Este comprobante ya figura para el proveedor en '+L.map(o=>o.numero||'otro borrador').join(', ')+'.':'';
+}
+function comprobantesHtml(o,id){
+ if(o.periodoId)return '<p class="help">El sustento de esta orden se registra por período.</p>';
+ const total=BigInt(ecoCent(o.total??0)),suma=comprobanteSuma(o),L=o.comprobantes||[];
+ return `<section class="card" data-comprobantes><h3>Comprobantes</h3>
+ <p>Suma de comprobantes: <strong data-comprobantes-suma>${comprobanteDinero(suma)}</strong> · Total de la orden: ${comprobanteDinero(total)} · Diferencia (total menos suma): <strong data-comprobantes-diferencia>${comprobanteDinero(total-suma)}</strong></p>
+ <p class="help">Solo referencia. No indica si se pagó.</p>
+ ${ordenPermiteAnexo(o,id)?n2Boton('ocComprobanteNuevo',id,'Agregar comprobante','Agrega un comprobante vinculado a la orden.'):''}
+ ${L.length?`<div class="tbl-wrap"><table><thead><tr><th>Concepto</th><th>Comprobante</th><th>Fecha</th><th>Importe</th><th>Ruta</th><th>Estado</th></tr></thead><tbody>${L.map(c=>`<tr>
+ <td>${esc(COMPROBANTE_CONCEPTOS[c.concepto])}</td><td>${esc([c.tipo,c.serie,c.numero].join(' · '))}</td><td>${fmtD(c.fecha)}</td>
+ <td>${comprobanteDinero(BigInt(c.importeCentimos))}</td><td style="overflow-wrap:anywhere">${esc(c.ruta||'')}</td>
+ <td>${c.anulacion?'Anulado · '+esc(c.anulacion.motivo):S.admin&&ordenPermiteAnexo(o,id)?
+ `<button type="button" class="btn sm" data-act="ocComprobanteAnular" data-id="${esc(id)}" data-comprobante="${esc(c.id)}">Anular comprobante</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="help">No hay comprobantes registrados.</p>'}</section>`;
+}
+async function comprobanteGuardar(id,v,comprobanteId,proveedorId){
+ exigirEscritura('compras');
+ const o=S.data.ordenesCompra[id],fid=o?.fallaId;
+ const d={id:comprobanteId,concepto:v.concepto,tipo:n2Texto(v.tipo,1,80,'Tipo'),serie:n2Texto(v.serie,1,40,'Serie'),
+  numero:n2Texto(v.numero,1,40,'Número'),fecha:v.fecha,importeCentimos:comprobanteCentimos(v.importe),
+  ...(v.ruta?{ruta:n2Texto(v.ruta,1,1000,'Ruta')}:{}),u:S.me,t:nowIso()};
+ if(!Object.hasOwn(COMPROBANTE_CONCEPTOS,d.concepto)||!e3FechaValida(d.fecha))throw Error('Indica el concepto y una fecha válidos.');
+ const ruta='ordenesCompra/'+id;
+ return transaccionCR([ruta,...(fid?['fallas/'+fid]:[])],([actual,f])=>{
+  if(actual?.proveedorId!==proveedorId||actual?.fallaId!==fid)throw Error('Cambió el proveedor o la incidencia de la orden. Ábrela de nuevo.');
+  if(!ordenPermiteAnexo(actual,id,f))throw Error('La orden cambió o tu cuenta no puede agregar comprobantes.');
+  const anteriores=actual.comprobantes||[];
+  if(anteriores.some(c=>c.id===comprobanteId))return {value:comprobanteId,writes:[]};
+  return {value:comprobanteId,writes:[[ruta,{...actual,comprobantes:[...anteriores,d]}]]};
+ });
+}
+async function comprobanteAnular(id,comprobanteId,motivo){
+ exigirAdmin();
+ const texto=n2Texto(String(motivo||'').trim(),1,300,'Motivo de anulación'),ruta='ordenesCompra/'+id,fid=S.data.ordenesCompra[id]?.fallaId;
+ return transaccionCR([ruta,...(fid?['fallas/'+fid]:[])],([o,f])=>{
+  exigirAdmin();
+  if(o?.fallaId!==fid||!ordenPermiteAnexo(o,id,f))throw Error('La orden cambió o no admite anulación de comprobantes.');
+  const c=o.comprobantes?.find(c=>c.id===comprobanteId);
+  if(!c)throw Error('El comprobante ya no está disponible.');
+  if(c.anulacion)return {writes:[]};
+  const anulacion={motivo:texto,u:S.me,t:nowIso()};
+  return {writes:[[ruta,{...o,comprobantes:o.comprobantes.map(r=>r.id===comprobanteId?{...r,anulacion}:r)}]]};
+ });
+}
+Object.assign(ACT,{
+ ocComprobanteNuevo(id){
+  exigirEscritura('compras');
+  const o=S.data.ordenesCompra[id];
+  if(!ordenPermiteAnexo(o,id))return toast('Tu cuenta no puede agregar comprobantes a esta orden.');
+  const comprobanteId=uid();
+  openForm({title:'Agregar comprobante',fields:[
+   {k:'concepto',l:'Concepto',t:'select',opts:Object.entries(COMPROBANTE_CONCEPTOS),req:true,help:'Indica qué parte del servicio o compra documenta.'},
+   {k:'tipo',l:'Tipo de comprobante',datalist:['Factura','Boleta','Recibo por honorarios'],req:true,help:'Escribe el tipo que figura en el documento.'},
+   {k:'serie',l:'Serie',req:true,help:'Copia la serie del documento.'},
+   {k:'numero',l:'Número',req:true,help:'Copia el número completo, con sus ceros iniciales.'},
+   {k:'fecha',l:'Fecha del comprobante',t:'date',req:true,help:'Usa la fecha que figura en el documento.'},
+   {k:'importe',l:'Importe (S/)',req:true,help:'Escribe el importe en soles, con hasta dos decimales.'},
+   {k:'ruta',l:'Ruta',full:true,help:'Opcional. Referencia donde se conserva el comprobante.'}
+  ],submit:async v=>{
+   await comprobanteGuardar(id,v,comprobanteId,o.proveedorId);
+   const aviso=comprobanteAviso(id,o.proveedorId,v);
+   toast(aviso?'Comprobante agregado. '+aviso:'Comprobante agregado.');
+   setTimeout(()=>ACT.ocVer(id),0);
+  }});
+  $('#ff-importe').inputMode='decimal';
+  const aviso=$('#mextra');
+  aviso.setAttribute('aria-live','polite');
+  const actualizar=()=>{
+   const texto=comprobanteAviso(id,o.proveedorId,Object.fromEntries(['tipo','serie','numero'].map(k=>[k,$('#ff-'+k).value])));
+   aviso.textContent=texto;
+   aviso.classList.toggle('banner',!!texto);
+   aviso.classList.toggle('warn',!!texto);
+  };
+  for(const campo of ['tipo','serie','numero'])$('#ff-'+campo).addEventListener('input',actualizar);
+ },
+ ocComprobanteAnular(id,el){
+  exigirAdmin();
+  const comprobanteId=el.dataset.comprobante;
+  if(!ordenPermiteAnexo(S.data.ordenesCompra[id],id))return;
+  openForm({title:'Anular comprobante',danger:true,fields:[
+   {k:'motivo',l:'Motivo de anulación',t:'textarea',full:true,req:true,help:'El comprobante permanece en el registro y deja de sumar.'}
+  ],ok:'Anular comprobante',submit:async v=>{
+   await comprobanteAnular(id,comprobanteId,v.motivo);
+   toast('Comprobante anulado.');
+   setTimeout(()=>ACT.ocVer(id),0);
+  }});
+ }
+});
+ADMIN_ACT.add('ocComprobanteAnular');
 
-function n5ConformidadForm(id){exigirAdmin();const os=S.data.ordenesCompra?.[id]?.clase==='OS';openForm({title:'Registrar conformidad',fields:[{k:'fecha',l:'Fecha de conformidad',t:'date',v:today(),req:true},{k:'texto',l:'Conformidad',t:'textarea',full:true,req:true},...(os?[{k:'actaFirmada',l:'Acta de conformidad',t:'checks',full:true,req:true,opts:[['si','Acta firmada por la jefatura recibida']]}]:[])],ok:'Marcar atendida',submit:async v=>{exigirAdmin();if(!e3FechaValida(v.fecha)||!v.texto.trim())return {error:'Indica una fecha válida y la conformidad.'};await n5ConformidadOS(id,v);toast('Orden atendida.');}});}
+async function ocConformidadForm(id){exigirAdmin();const o=S.data.ordenesCompra?.[id],os=o?.clase==='OS';
+ const periodo=o?.periodoId?await leerCR(cePeriodos(o.contratoId)+'/'+o.periodoId):null;openForm({title:'Registrar conformidad',fields:[{k:'fecha',l:'Fecha de conformidad',t:'date',v:today(),req:true},{k:'texto',l:'Conformidad',t:'textarea',full:true,req:true,v:periodo?ceTextoOS({...periodo,id:o.periodoId}):''},...(os?[garantiaCampo(),{k:'actaFirmada',l:'Acta de conformidad',t:'checks',full:true,req:true,opts:[['si','Acta firmada por la jefatura recibida']]}]:[])],ok:'Marcar atendida',submit:async v=>{exigirAdmin();if(!e3FechaValida(v.fecha)||!v.texto.trim())return {error:'Indica una fecha válida y la conformidad.'};await ecoTransaccion(['ordenesCompra/'+id],([o])=>{exigirAdmin();if(!o||o.estado!=='aprobada')throw new Error('Solo se registra conformidad de una orden aprobada.');if(!fechaHecho(v.fecha))throw Error('La fecha de conformidad debe ser válida y hasta hoy en Lima.');if(o.clase==='OS'&&!(v.actaFirmada||[]).includes('si'))throw new Error('Confirma que se recibió el acta firmada por la jefatura.');return {writes:[['ordenesCompra/'+id,{...o,estado:'atendida',conformidad:{fecha:v.fecha,texto:v.texto.trim(),u:S.me,actaFirmada:o.clase==='OS',...(o.clase==='OS'?garantiaDatos(v.garantiaHasta,garantiaInicioOS(o,id,v.fecha)): {})},...(o.periodoId?{ceAtencionSello:ceSello()}:{})}]]};});toast('Orden atendida.');}});}
+
+function n5ConformidadForm(id){exigirAdmin();const o=S.data.ordenesCompra?.[id],os=o?.clase==='OS';openForm({title:'Registrar conformidad',fields:[{k:'fecha',l:'Fecha de conformidad',t:'date',v:today(),req:true},{k:'texto',l:'Conformidad',t:'textarea',full:true,req:true},...(os?[garantiaCampo(o.conformidad?.garantiaHasta),{k:'actaFirmada',l:'Acta de conformidad',t:'checks',full:true,req:true,opts:[['si','Acta firmada por la jefatura recibida']]}]:[])],ok:'Marcar atendida',submit:async v=>{exigirAdmin();if(!e3FechaValida(v.fecha)||!v.texto.trim())return {error:'Indica una fecha válida y la conformidad.'};await n5ConformidadOS(id,v);toast('Orden atendida.');}});}
 
 function ocImpedimentoAnulacion(o){
  if(o?.nSustentos>0)return 'Esta orden tiene sustento remitido a Contabilidad; no se puede anular';
@@ -6549,7 +6884,7 @@ Object.assign(ACT,{
 Object.assign(ACT,{
  ecoGastosExcel(){return ecoGastosExcel();},repoExcel(){return repoExcel();},presEditar(){presForm();},
  ocNueva(){ocForm();},ocEditar(id){return ocForm(id);},ocAprobar(id){ocAprobarForm(id);},ocConformidad(id){return n5VisitasOS(id).length?n5ConformidadForm(id):ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
- ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:correoBoton('ordenCompra',id)+ceOrdenAcciones({...o,id})+ocDocumentoHtml(o)+n5PendientesOSHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
+ ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:correoBoton('ordenCompra',id)+ceOrdenAcciones({...o,id})+comprobantesHtml(o,id)+garantiaDetalle('os',o,id)+ocDocumentoHtml(o)+n5PendientesOSHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
  ocAgregarItem(){exigirEscritura();ocItemsPintar([...ocItemsLeer(),{descripcion:'',cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]);},
  ocQuitarItem(_,el){exigirEscritura();const L=ocItemsLeer();L.splice(Number(el.dataset.i),1);ocItemsPintar(L);}
 });
@@ -6696,6 +7031,108 @@ function otUrgenciaPermiteEdicion(f){
  const evaluacion=instanteNanos(f.evaluacion.t),urgencia=instanteNanos(f.urgencia.t);
  return evaluacion!=null&&urgencia!=null&&evaluacion<=urgencia;
 }
+function garantiaCampo(valor=''){
+ return {k:'garantiaHasta',l:'Garantía hasta',t:'date',v:valor,help:'Opcional. Usa la fecha de vencimiento indicada para el trabajo, desde el día en que terminó.'};
+}
+function garantiaDatos(hasta,inicio){
+ if(!hasta)return {};
+ if(!e3FechaValida(hasta)||!e3FechaValida(inicio)||hasta<inicio)
+  throw Error('La fecha de garantía debe ser válida e igual o posterior a la del trabajo.');
+ return {garantiaHasta:hasta};
+}
+function garantiaNotaPendiente(f,planUso){
+ if(!n2PendienteAutorizacion(f))return '';
+ return planUso?'Agrega la garantía y la lectura después de regularizar la autorización.':'Agrega la garantía después de regularizar la autorización.';
+}
+function garantiaOTDatos(hasta,fecha,f){
+ if(hasta&&n2PendienteAutorizacion(f))throw Error(garantiaNotaPendiente(f,false));
+ return garantiaDatos(hasta,fecha);
+}
+function garantiaOTsOS(o,id,D=S.data){
+ const ids=new Set([o.mantenimientoId]);
+ for(const [vid,v] of Object.entries(D.visitas||{}))
+  if(vid===o.visitaId||v.osId===id)for(const ot of v.ots||[])ids.add(ot);
+ return [...ids].map(k=>D.mantenimientos?.[k]).filter(m=>m&&!m._del);
+}
+function garantiaInicioOS(o,id,fecha,D=S.data){
+ const fechas=garantiaOTsOS(o,id,D).filter(m=>m.estado==='completado'&&e3FechaValida(m.fechaReal)).map(m=>m.fechaReal);
+ return fechas.sort().at(-1)||fecha;
+}
+function garantiaPuedeEditarOT(m,id,f=S.data.fallas?.[m?.fallaId]){
+ return S.admin&&!S.readonly&&m?.estado==='completado'&&!m._del&&e3FechaValida(m.fechaReal)&&
+  (!m.fallaId||f?.estado==='aceptada'&&!f._del&&!n2PendienteAutorizacion(f)&&
+   (f.clase!=='incidencia'||n2Etapa(f)==='en_atencion')&&
+   (f.mantenimientoId===id||f.mantenimientoIds?.includes(id)||id==='OT-'+m.fallaId));
+}
+function garantiaPuedeEditarOS(o,id,f=S.data.fallas?.[o?.fallaId]){
+ const c=o?.conformidad;
+ return S.admin&&o?.clase==='OS'&&o.estado==='atendida'&&c&&e3FechaValida(c.fecha)&&
+  ordenPermiteAnexo(o,id,f)&&!['t','visitaIds','pendientesOT'].some(k=>Object.hasOwn(c,k))&&!n5VisitasOS(id).length;
+}
+function garantiaDetalle(tipo,d,id){
+ const ot=tipo==='ot',hasta=ot?d.garantiaHasta:d.conformidad?.garantiaHasta;
+ const editar=ot?garantiaPuedeEditarOT(d,id):garantiaPuedeEditarOS(d,id);
+ return (hasta?`<p>Garantía hasta <strong>${fmtD(hasta)}</strong></p>`:'')+
+  (editar?`<button type="button" class="btn sm" data-act="editarGarantiaTrabajo" data-id="${esc(id)}" data-tipo="${tipo}">Editar garantía</button>`:'');
+}
+async function garantiaGuardar(tipo,id,hasta,esperada){
+ exigirAdmin();
+ const ot=tipo==='ot',col=ot?'mantenimientos':'ordenesCompra',ruta=col+'/'+id,fid=S.data[col]?.[id]?.fallaId;
+ return transaccionCR([ruta,...(fid?['fallas/'+fid]:[])],([d,f])=>{
+  exigirAdmin();
+  if(d?.fallaId!==fid||!(ot?garantiaPuedeEditarOT(d,id,f):garantiaPuedeEditarOS(d,id,f)))throw Error('La orden cambió o no permite editar la garantía en su estado actual.');
+  const antes=ot?d.garantiaHasta:d.conformidad.garantiaHasta;
+  if((antes||'')===(hasta||''))return {writes:[]};
+  if((antes||'')!==(esperada||''))throw Error('La garantía cambió. Abre la orden de nuevo.');
+  const actual=ot?d:d.conformidad,fechas=garantiaDatos(hasta,ot?d.fechaReal:garantiaInicioOS(d,id,actual.fecha));
+  const nuevo={...actual,...fechas};
+  if(!hasta)delete nuevo.garantiaHasta;
+  return {writes:[[ruta,ot?nuevo:{...d,conformidad:nuevo}]]};
+ });
+}
+ACT.editarGarantiaTrabajo=(id,el)=>{
+ exigirAdmin();
+ const tipo=el.dataset.tipo,ot=tipo==='ot',d=(ot?S.data.mantenimientos:S.data.ordenesCompra)[id];
+ if(!(ot?garantiaPuedeEditarOT(d,id):garantiaPuedeEditarOS(d,id)))return;
+ const antes=(ot?d.garantiaHasta:d.conformidad.garantiaHasta)||'';
+ openForm({title:'Editar garantía',fields:[garantiaCampo(antes)],submit:async v=>{
+  await garantiaGuardar(tipo,id,v.garantiaHasta,antes);
+  toast('Garantía guardada.');
+  setTimeout(()=>ot?ACT.fVerOT(id):ACT.ocVer(id),0);
+ }});
+};
+ADMIN_ACT.add('editarGarantiaTrabajo');
+function garantiaObjetivoOT(m){
+ const bienId=usoBien(m),f=S.data.fallas?.[m.fallaId];
+ return {bienes:bienId?[bienId]:[],espacios:bienId?[]:[m.espacioId||f?.espacioId||f?.ubicacionEspacioId].filter(Boolean)};
+}
+function garantiaObjetivoOS(o,id){
+ const objetivos=garantiaOTsOS(o,id).map(garantiaObjetivoOT),f=S.data.fallas?.[o.fallaId];
+ const bienes=[...objetivos.flatMap(x=>x.bienes),...(o.items||[]).flatMap(x=>x.bienId?[eqIdReal(x.bienId)]:[])];
+ const espacios=objetivos.flatMap(x=>x.espacios);
+ if(!bienes.length&&f){
+  bienes.push(...fallaObjetivos(f).map(eqIdReal));
+  if(!bienes.length)espacios.push(f.espacioId||f.ubicacionEspacioId);
+ }
+ return {bienes,espacios:espacios.filter(Boolean)};
+}
+function garantiaAvisos(fecha,bienes,espacios){
+ if(!fechaHecho(fecha)||!bienes.length&&!espacios.length)return '';
+ const coincide=x=>x.bienes.some(id=>bienes.includes(id))||x.espacios.some(id=>espacios.includes(id));
+ const dentro=(inicio,hasta)=>e3FechaValida(inicio)&&e3FechaValida(hasta)&&inicio<=fecha&&fecha<=hasta;
+ const enlaces=[];
+ if(puNivel('mantenimiento')>0)for(const m of mants()){
+  if(m.estado==='completado'&&dentro(m.fechaReal,m.garantiaHasta)&&coincide(garantiaObjetivoOT(m)))
+   enlaces.push(n2Boton('fVerOT',m.id,esc('OT '+m.id),'Consulta la orden de trabajo.','link')+' · Hasta '+fmtD(m.garantiaHasta));
+ }
+ if(puNivel('compras')>0)for(const o of ecoOrdenes()){
+  const c=o.conformidad;
+  if(o.clase==='OS'&&o.estado==='atendida'&&c?.garantiaHasta&&dentro(garantiaInicioOS(o,o.id,c.fecha),c.garantiaHasta)&&coincide(garantiaObjetivoOS(o,o.id)))
+   enlaces.push(n2Boton('ocVer',o.id,esc('OS '+(o.numero||o.id)),'Consulta la orden de servicio.','link')+' · Hasta '+fmtD(c.garantiaHasta));
+ }
+ return enlaces.length?`<div class="banner warn" data-garantia-aviso><div><strong>Hay una garantía vigente en la fecha del hecho.</strong><ul>${enlaces.map(e=>'<li>'+e+'</li>').join('')}</ul></div></div>`:'';
+}
+
 function otTerminacionLimitada(f){
  return f?.clase==='incidencia'&&n2Etapa(f)==='en_atencion'&&n2PendienteAutorizacion(f)&&f.evaluacion?.reevaluada===true&&!otUrgenciaPermiteEdicion(f);
 }
@@ -7192,9 +7629,10 @@ function vMant(){
 }
 async function otGuardar(id,cambios,esperada){
  exigirEscritura();
+ const {lecturaUso,...campos}=cambios;
  const m=S.data.mantenimientos[id],v=m?.visitaId&&S.data.visitas[m.visitaId],otras=(v?.ots||[]).filter(k=>k!==id);
  const referencias=['mantenimientos/'+id,...(v?['visitas/'+m.visitaId,...otras.map(k=>'mantenimientos/'+k)]:[]),
-  ...(m?.fallaId?['fallas/'+m.fallaId]:[]),...(cambios.areaId?['areas/'+cambios.areaId]:[])];
+  ...(m?.fallaId?['fallas/'+m.fallaId]:[]),...(lecturaUso?usoRefsOT(m,id):[]),...(campos.areaId?['areas/'+campos.areaId]:[])];
  return ecoTransaccion(referencias,docs=>{
   exigirEscritura();
   const actual=docs[0],visita=v?docs[1]:null,f=m?.fallaId?docs[referencias.indexOf('fallas/'+m.fallaId)]:null,M=v?docs.slice(2,2+otras.length):[];
@@ -7202,7 +7640,9 @@ async function otGuardar(id,cambios,esperada){
   if(Object.hasOwn(cambios,'fechaReal')&&!fechaHecho(cambios.fechaReal))throw Error('La fecha de trabajo debe ser válida y hasta hoy en Lima.');
   if(cambios.areaId&&!n2Activo(docs.at(-1)))throw Error('El área solicitante dejó de estar activa.');
   const parcial=otTerminacionLimitada(f)&&ordenAbierta(actual)&&cambios.estado==='completado';
-  const guardado=parcial?Object.fromEntries(Object.entries(cambios).filter(([k])=>!OT_FECHAS_NUEVAS.includes(k))):cambios;
+  const guardado=parcial?Object.fromEntries(Object.entries(campos).filter(([k])=>!OT_FECHAS_NUEVAS.includes(k))):campos;
+  if(campos.garantiaHasta)garantiaOTDatos(campos.garantiaHasta,campos.fechaReal||actual.fechaReal,f);
+  if(lecturaUso)Object.assign(guardado,usoCierreDatos(lecturaUso,actual,id,f,cambios.fechaReal,Object.fromEntries(referencias.map((p,i)=>[p,docs[i]]))));
   const nueva={...actual,...guardado},writes=[['mantenimientos/'+id,nueva]];
   if(visita){
    if(jsonEstable(visita.ots)!==jsonEstable(v.ots))throw Error('La visita cambió.');
@@ -7227,14 +7667,87 @@ async function viMutar(id,fn,extras=[]){
  });
 }
 async function viIniciar(id){return viMutar(id,(v,M)=>{if(!['programada','en_curso'].includes(v.estado))throw new Error('La visita está cerrada.');return {writes:[['visitas/'+id,{...v,estado:'en_curso'}],...M.flatMap((m,i)=>m?.estado==='programado'?[['mantenimientos/'+v.ots[i],{...m,estado:'en_curso',inicio:today()}]]:[])]};});}
+const TAREA_RESULTADOS={conforme:'Conforme',observado:'Observado',no_aplica:'No aplica'};
+function tareaResultado(t){return TAREA_RESULTADOS[t.resultado]||(t.ok===true?'Hecha':'');}
+function tareasValidar(checklist,resultados){
+ return checklist.map(({ok,...t},i)=>{
+  const r=resultados?.[i],nota=String(r?.nota||'').trim(),unidad=String(r?.unidad||'').trim();
+  const valor=r?.valor===''||r?.valor==null?null:Number(r.valor);
+  if(!Object.hasOwn(TAREA_RESULTADOS,r?.resultado))throw Error('Elige un resultado para todas las tareas.');
+  if(r.resultado!=='conforme'&&!nota)throw Error('Escribe una nota para las tareas observadas o que no aplican.');
+  if(nota.length>300||unidad.length>30||valor!=null&&!Number.isFinite(valor))throw Error('Revisa el valor, la unidad o la nota de la tarea.');
+  return {...t,resultado:r.resultado,...(valor==null?{}:{valor}),...(unidad?{unidad}:{}),...(nota?{nota}:{})};
+ });
+}
+function tareasMontar(raiz,ordenes){
+ const conTareas=ordenes.filter(m=>m.checklist?.length);
+ if(!conTareas.length)return;
+ const bloque=document.createElement('section');
+ bloque.className='fld full';
+ bloque.innerHTML=`<div class="row between"><h3>Resultado de las tareas</h3><button type="button" class="btn" data-tareas-todas>Marcar todo conforme</button></div>
+  <p class="help">Elige un resultado por tarea. Puedes cambiar el resultado de cada bien después de marcar todas.</p>
+  ${conTareas.map(m=>`<div class="card" data-tareas-ot="${esc(m.id)}">
+  ${ordenes.length>1?`<h4>${esc(otNombre(m))}</h4>`:''}
+  ${m.checklist.map(t=>`<fieldset class="fld" style="min-width:0;overflow-wrap:anywhere"><legend>${esc(t.t)}</legend>
+   <label>Resultado <select class="inp" data-tarea="resultado"><option value="">Elige un resultado</option>${Object.entries(TAREA_RESULTADOS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+   <div class="row"><label class="fld">Valor <input class="inp" data-tarea="valor" type="number" step="any" inputmode="decimal"><small class="help">Opcional. Puedes escribir cero.</small></label>
+   <label class="fld">Unidad <input class="inp" data-tarea="unidad" maxlength="30"><small class="help">Opcional. Por ejemplo, voltios.</small></label></div>
+   <label>Nota <textarea class="inp" rows="2" data-tarea="nota" maxlength="300"></textarea><small class="help">Obligatoria para Observado o No aplica.</small></label>
+  </fieldset>`).join('')}</div>`).join('')}`;
+ bloque.querySelector('[data-tareas-todas]').addEventListener('click',()=>{
+  for(const el of bloque.querySelectorAll('[data-tarea=resultado]:not(:disabled)'))if(!el.value)el.value='conforme';
+ });
+ raiz.append(bloque);
+ $('#modal')._ui4Snap=ui4FormSnapshot($('#modal'));
+}
+function tareasLeer(raiz,id){
+ return [...(raiz.querySelector(`[data-tareas-ot="${CSS.escape(id)}"]`)?.querySelectorAll('fieldset')||[])].map(fila=>
+  Object.fromEntries([...fila.querySelectorAll('[data-tarea]')].map(el=>[el.dataset.tarea,el.value])));
+}
+function tareasHallazgoBoton(id,i){
+ return `<button type="button" class="btn sm" data-act="otHallazgoTarea" data-id="${esc(id)}" data-i="${i}">Registrar incidencia</button>`;
+}
+function tareasDetalle(m,id){
+ const L=(m.checklist||[]).filter(t=>tareaResultado(t));
+ if(!L.length)return '';
+ return '<h3>Resultado de las tareas</h3><ul>'+m.checklist.map((t,i)=>tareaResultado(t)?`<li>${esc(t.t)} · ${esc(tareaResultado(t))}
+  ${t.valor==null?'':esc(' · '+t.valor)}${t.unidad?' '+esc(t.unidad):''}${t.nota?' · '+esc(t.nota):''}
+  ${t.resultado==='observado'&&puPermiteAccion('otHallazgoTarea',id)?tareasHallazgoBoton(id,i):''}</li>`:'').join('')+'</ul>';
+}
+function tareasOfrecerHallazgos(ids,continuar){
+ const opciones=ids.flatMap(id=>{
+  const m=S.data.mantenimientos[id];
+  return (m?.checklist||[]).flatMap((t,i)=>t.resultado==='observado'&&puPermiteAccion('otHallazgoTarea',id)?
+   [`<li>${esc(otNombre(m))} · ${esc(t.t)} ${tareasHallazgoBoton(id,i)}</li>`]:[]);
+ });
+ if(!opciones.length)return continuar();
+ openForm({title:'Tareas observadas',note:'<p>Puedes registrar una incidencia por cada tarea observada.</p><ul>'+opciones.join('')+'</ul>',fields:[],ok:'Cerrar',submit:async()=>{}});
+ $('#modal').addEventListener('close',continuar,{once:true});
+}
+ACT.otHallazgoTarea=(id,el)=>{
+ exigirEscritura();
+ const m=S.data.mantenimientos[id],t=m?.checklist?.[Number(el.dataset.i)];
+ if(m?.estado!=='completado'||t?.resultado!=='observado')return;
+ const esHallazgo=m.tipo==='Preventivo'&&S.data.visitas?.[m.visitaId]?.ots?.includes(id);
+ ACT.fReportar(m.equipoId||m.bienId,{
+  ...(m.espacioId?{espacioId:m.espacioId}:{}),...(esHallazgo?{origen:{tipo:'ot',id,visitaId:m.visitaId}}:{}),
+  ubicacionEspacioId:m.espacioId||n5BienOT(m)?.espacioId,ubicacionTexto:n5BienOT(m)?.ubicacion,
+  texto:`${id} · Tarea: ${String(t.t).slice(0,120)}
+Nota: ${t.nota}`.slice(0,500)
+ });
+};
+E61_TECNICO.add('otHallazgoTarea');
+
 async function viCompletarGuardar(id,datos,esperada){
- return viMutar(id,(v,M,F)=>{
+ const deVisita=new Set(S.data.visitas[id]?.ots.map(ot=>'mantenimientos/'+ot)||[]);
+ const refsUso=[...new Set(Object.entries(datos.excepciones||{}).flatMap(([ot,e])=>
+  e.modo!=='no'&&e.lecturaUso!=null&&e.lecturaUso!==''?usoRefsOT(S.data.mantenimientos[ot],ot):[]))].filter(p=>!deVisita.has(p));
+ return viMutar(id,(v,M,F,extras)=>{
+  const docsUso=Object.fromEntries([...refsUso.map((p,i)=>[p,extras[i]]),...v.ots.map((k,i)=>['mantenimientos/'+k,M[i]])]);
   if(!['programada','en_curso'].includes(v.estado))throw Error('La visita no se puede completar.');
   if(esperada&&jsonEstable(M)!==jsonEstable(esperada))throw Error('Una OT cambió. Abre de nuevo la visita.');
   if(!datos.trabajo?.trim()||!datos.porOrden&&!fechaHecho(datos.fechaReal))throw Error('Indica el trabajo realizado y la fecha real.');
   const indices=M.flatMap((m,i)=>ordenAbierta(m)?[i]:[]),atendidas=indices.filter(i=>datos.excepciones?.[v.ots[i]]?.modo!=='no');
-  const tareas=[...new Set(atendidas.flatMap(i=>(M[i].checklist||[]).map(t=>t.t)))];
-  if(tareas.some(t=>!(datos.hechas||[]).includes(t)))throw Error('Marca todas las tareas realizadas.');
   if(datos.costoTotal!=null&&!ecoDinero(datos.costoTotal))throw Error('El costo total debe ser mayor o igual a cero.');
   const total=datos.costoTotal==null?null:ecoCent(datos.costoTotal);
   if(total>0&&!atendidas.length)throw Error('Solo se reparte el costo entre las OT atendidas.');
@@ -7255,33 +7768,43 @@ async function viCompletarGuardar(id,datos,esperada){
    const f=F[m.fallaId],real=datos.porOrden?otRealDatos(e,m,f):{fechaReal:datos.fechaReal};
    fechas.push(real.fechaReal);
    if(otTerminacionLimitada(f))parcial=true;
-   const trabajo=datos.trabajo.trim();
-   writes.push(['mantenimientos/'+key,{...m,...real,estado:'completado',trabajo,resultado:trabajo,checklist:(m.checklist||[]).map(t=>({...t,ok:true})),costo}]);
+   const trabajo=datos.trabajo.trim(),uso=usoCierreDatos(e,m,key,f,real.fechaReal,docsUso),garantia=garantiaOTDatos(e.garantiaHasta,real.fechaReal,f);
+   writes.push(['mantenimientos/'+key,{...m,...real,...uso,...garantia,estado:'completado',trabajo,resultado:trabajo,checklist:tareasValidar(m.checklist||[],e.resultadosTareas),costo}]);
   });
   return {value:parcial,writes:[...writes,['visitas/'+id,{...v,estado:fechas.length||M.some(m=>m.estado==='completado')?'completada':'cancelada',fechaReal:fechas.sort().at(-1)||null,trabajo:datos.trabajo.trim()}]]};
- });
+ },refsUso);
 }
 function viCompletarForm(id){
  exigirEscritura();
  const v=S.data.visitas[id];if(!v?.ots?.length||!['programada','en_curso'].includes(v.estado))return;
- const abiertas=viOTS(v).filter(ordenAbierta),tareas=[...new Set(abiertas.flatMap(m=>(m.checklist||[]).map(t=>t.t)))];
+ const abiertas=viOTS(v).filter(ordenAbierta);
  const esperada=v.ots.map(k=>S.data.mantenimientos[k]?limpiarDocumento(S.data.mantenimientos[k]):null);
  openForm({title:'Completar visita',wide:true,
   note:esc(v.contratoId?`Costo por equipo o bien sin IGV: ${money(v.costoPorUnidad)}.`:'El costo total opcional se reparte entre las OT atendidas.'),
   fields:[{k:'trabajo',l:'Trabajo realizado',t:'textarea',full:true,req:true},
-   ...(tareas.length?[{k:'hechas',l:'Tareas realizadas para las OT atendidas',t:'checks',full:true,opts:tareas.map(t=>[t,t])}]:[]),
    ...(!v.contratoId?[{k:'costoTotal',l:'Costo total sin IGV',t:'number'}]:[])],
   ok:'Completar visita',submit:async d=>{
-   const excepciones=Object.fromEntries([...$('#mextra').querySelectorAll('[data-vi-excepcion]')].map(tr=>[tr.dataset.viExcepcion,viFilaDatos(tr)]));
+   const excepciones=Object.fromEntries([...$('#mextra').querySelectorAll('[data-vi-excepcion]')].map(tr=>[tr.dataset.viExcepcion,{...viFilaDatos(tr),resultadosTareas:tareasLeer($('#modal'),tr.dataset.viExcepcion)}]));
    const parcial=await viCompletarGuardar(id,{...d,excepciones,porOrden:true},esperada);
    toast(parcial?'Visita completada. Las OT con autorización pendiente muestran «Sin dato».':'Visita completada.');
-   setTimeout(()=>{
+   setTimeout(()=>tareasOfrecerHallazgos(v.ots,()=>{
     if(ppCambioPorAtraso(id)&&S.admin)ppOfrecerAtraso(id);
     else if(viCantidadPendiente({...S.data.visitas[id],id}))viDetalle(id);
-   },0);
+   }),0);
   }
  });
  const limitada=m=>otTerminacionLimitada(S.data.fallas?.[m.fallaId]);
+ const camposCierre=m=>{
+  const u=usoConfiguracion(S.data.planesPreventivos?.[m.planId]),f=S.data.fallas?.[m.fallaId];
+  if(n2PendienteAutorizacion(f))return '<p class="small">'+garantiaNotaPendiente(f,u)+'</p>';
+  const garantia=garantiaCampo(),campo=`<label>${garantia.l}<input class="inp" type="date" data-vi-campo="garantiaHasta"><small class="help">${garantia.help}</small></label>`;
+  if(!u)return campo;
+  return campo+`<details open><summary>Lectura de uso</summary><input type="hidden" data-vi-campo="unidadLectura" value="${esc(u.unidad)}">
+  ${usoCamposLectura(u,{cierre:true}).map(c=>`<label>${esc(c.l)} ${c.opts?
+   `<select class="inp" data-vi-campo="${c.k}">${c.opts.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>`:
+   `<input class="inp" data-vi-campo="${c.k}" ${c.t==='number'?'type="number" step="any" min="0"':'maxlength="300"'}>`}
+   <small class="help">${esc(c.help)}</small></label>`).join('')}</details>`;
+ };
  const extra=$('#mextra'),campo=(k,t,m)=>`<input class="inp" type="${t}" data-vi-campo="${k}" aria-label="${esc(({fechaInicioReal:'Fecha de inicio real',horaInicioReal:'Hora de inicio real',fechaReal:'Fecha de término real',horaFinReal:'Hora de término real'})[k]+' · '+otNombre(m))}" ${t==='date'?'max="'+today()+'"':''} required>`;
  extra.innerHTML=`<div class="row between"><h3>Atención por equipo o bien</h3><button type="button" class="btn sm" data-vi-repetir>Poner la misma fecha a todos…</button></div>
  <div class="row" data-vi-fecha-comun hidden><label>Fecha de Lima <input class="inp" type="date" data-vi-dia max="${today()}"></label><button class="btn sm" type="button" data-vi-aplicar>Aplicar fecha</button></div>
@@ -7295,8 +7818,10 @@ function viCompletarForm(id){
   <td><select class="inp" data-vi-campo="modo" aria-label="Resultado ${esc(m.id)}"><option value="si">Atendido</option><option value="no">No atendido</option></select>
    <input class="inp" data-vi-campo="motivo" placeholder="Motivo *" aria-label="Motivo ${esc(m.id)}" hidden>
    <input class="inp" type="number" min="0" step="any" data-vi-campo="costo" placeholder="Costo distinto" aria-label="Costo distinto ${esc(m.id)}">
+   ${camposCierre(m)}
   </td></tr>`).join('')}</tbody></table></div>
   <p class="small muted">El término real no puede ser anterior al inicio ni quedar en el futuro.</p>`;
+ tareasMontar(extra,abiertas);
  const comun=extra.querySelector('[data-vi-fecha-comun]');
  extra.querySelector('[data-vi-repetir]').addEventListener('click',()=>{
   comun.hidden=!comun.hidden;
@@ -7305,15 +7830,20 @@ function viCompletarForm(id){
  extra.querySelector('[data-vi-aplicar]').addEventListener('click',()=>{
   const fecha=comun.querySelector('[data-vi-dia]').value;
   if(!fechaHecho(fecha))return toast('Indica una fecha válida hasta hoy en Lima.');
-  for(const el of extra.querySelectorAll('tr [type=date]:not(:disabled)')){el.value=fecha;el.dispatchEvent(new Event('change',{bubbles:true}));}
+  for(const el of extra.querySelectorAll('tr [type=date]:not(:disabled):not([data-vi-campo=garantiaHasta])')){el.value=fecha;el.dispatchEvent(new Event('change',{bubbles:true}));}
   comun.hidden=true;
  });
  extra.addEventListener('change',e=>{
   const fila=e.target.closest('[data-vi-excepcion]');if(!fila)return;
   const d=viFilaDatos(fila),no=d.modo==='no';
-  for(const el of fila.querySelectorAll('input[type=date],input[type=time],[data-vi-campo=costo],[data-vi-campo=ubicacionTrabajo]')){
+  for(const el of fila.querySelectorAll('input[type=date],input[type=time],[data-vi-campo=costo],[data-vi-campo=ubicacionTrabajo],[data-vi-campo=lecturaUso],[data-vi-campo=motivoLectura],[data-vi-campo=cambioMedidor]')){
    if(no&&el.dataset.viCampo!=='ubicacionTrabajo')el.value='';
    el.disabled=no;
+  }
+  const tareas=extra.querySelector(`[data-tareas-ot="${CSS.escape(fila.dataset.viExcepcion)}"]`);
+  if(tareas){
+   tareas.hidden=no;
+   for(const el of tareas.querySelectorAll('[data-tarea]'))el.disabled=no;
   }
   const motivo=fila.querySelector('[data-vi-campo=motivo]');
   motivo.hidden=!no;motivo.required=no;if(!no)motivo.value='';
@@ -8233,9 +8763,9 @@ Object.assign(ACT,{
   {k:'espacioId',l:'Espacio afectado',t:'select',opts:n2EspaciosOpts(),v:espacioInicial||'',full:true,help:'El objetivo es un espacio activo de cualquier nivel.'},
   {k:'elementoTexto',l:'Elemento no registrado',full:true,help:'Describe el elemento con hasta 200 caracteres; no crea una ficha de bien.'},
   {k:'especialidad',l:'Especialidad',t:'select',opts:[['auto','Según el bien elegido'],...incEspecialidades().map(x=>[x,x])],v:'auto',req:true,help:'Se completa con la especialidad del sistema del bien. Si no se puede saber, queda «Por definir» y la precisa Administración al evaluar.'},
-  {k:'origen',l:'Origen',t:'select',opts:Object.entries(INC_ORIGEN),v:origen?.origen?'inspeccion':'area',req:true,help:'Quién detectó el problema.'},
+  {k:'origen',l:'Origen',t:'select',opts:Object.entries(INC_ORIGEN),v:origen?.origen||origen?.texto?'inspeccion':'area',req:true,help:'Quién detectó el problema.'},
   {k:'refAdm',l:'Referencia (opcional)',ph:'Ej.: ADM-0021 · COT-MMRA-2026-0017',help:'Expediente ADM o clave Jira OPS. Hasta 60 caracteres.'},
-  {k:'texto',l:'Descripción de la incidencia',t:'textarea',full:true,req:true,help:'Describe el hecho con un máximo de 500 caracteres. El registro original no se edita.'},
+  {k:'texto',l:'Descripción de la incidencia',t:'textarea',full:true,req:true,v:origen?.texto,help:'Describe el hecho con un máximo de 500 caracteres. El registro original no se edita.'},
   {k:'prioridad',l:'Prioridad',t:'select',opts:Object.entries(FALLA_PRI),v:'media',req:true,help:'Crítica activa una alerta y exige medidas inmediatas antes de evaluar.'},
   {k:'plazo',l:'Plazo de solución',t:'date',v:fallaPlazo('media'),req:true,help:'Sugerencia de la app; no es un plazo institucional. Alta/Media/Baja: 2/7/30 días, editable. Crítica: ingresa la fecha, sin sugerencia.'},
   {k:'areaSolicitanteId',l:'Área solicitante (opcional)',t:'select',opts:n3AreasOpts(),help:'Área activa que reporta. Se podrá asignar después, antes de verificar.'},
@@ -8287,15 +8817,17 @@ Object.assign(ACT,{
  const pintarAvisos=()=>{
   const modo=$('#ff-modo').value,ids=modo==='bienes'?S.fDraft.map(eqIdReal):[];
   const espacios=modo==='espacio'?(seleccionMultiple?.ids()||[$('#ff-espacioId').value].filter(Boolean)):[];
-  avisos.innerHTML=p4AvisosIncidencias(ids,espacios)+cuPolizaHtml($('#ff-tipoInc').value,ids)+cuAfectaHtml(ids);
+  const lugares=[...new Set([...espacios,$('#ff-ubicacionEspacioId').value].filter(Boolean))];
+  avisos.innerHTML=p4AvisosIncidencias(ids,espacios)+cuPolizaHtml($('#ff-tipoInc').value,ids)+cuAfectaHtml(ids)+
+   garantiaAvisos(fechaObservada.value,ids,lugares);
  };
  if(permiteVarios){
   seleccionMultiple=p4SelectorIncidencias(()=>{requerirUbicacion();pintarAvisos();});
   seleccionMultiple.pintar();
  }
  const sugerirBase=n2SugerirUbicacionActual;n2SugerirUbicacionActual=()=>{sugerirBase?.();pintarAvisos();};
- $('#ff-tipoInc').addEventListener('change',pintarAvisos);pintarAvisos();
- $('#ff-modo').addEventListener('change',()=>{fallaModoPantalla();sugerir();pintarAvisos();});$('#ff-espacioId').addEventListener('change',()=>{sugerir();pintarAvisos();});$('#ff-ubicacionEspacioId').addEventListener('change',()=>{ubicacionManual=true;requerirUbicacion();});$('#ff-ubicacionTexto').addEventListener('input',()=>ubicacionManual=true);$('#ff-plazo').addEventListener('input',()=>plazoManual=true);$('#ff-prioridad').addEventListener('change',()=>{if(!plazoManual)$('#ff-plazo').value=$('#ff-prioridad').value==='critica'?'':fallaPlazo($('#ff-prioridad').value);});
+ $('#ff-tipoInc').addEventListener('change',pintarAvisos);fechaObservada.addEventListener('input',pintarAvisos);pintarAvisos();
+ $('#ff-modo').addEventListener('change',()=>{fallaModoPantalla();sugerir();pintarAvisos();});$('#ff-espacioId').addEventListener('change',()=>{sugerir();pintarAvisos();});$('#ff-ubicacionEspacioId').addEventListener('change',()=>{ubicacionManual=true;requerirUbicacion();pintarAvisos();});$('#ff-ubicacionTexto').addEventListener('input',()=>ubicacionManual=true);$('#ff-plazo').addEventListener('input',()=>plazoManual=true);$('#ff-prioridad').addEventListener('change',()=>{if(!plazoManual)$('#ff-plazo').value=$('#ff-prioridad').value==='critica'?'':fallaPlazo($('#ff-prioridad').value);});
  },
  fReportarEspacio(id){return ACT.fReportar(null,{espacioId:id});},
  fSeguimiento(id){const f=S.data.fallas?.[id];if(!f)return toast('La incidencia no está disponible.');S.n2Cargando||={};S.n2Cargando[id]=!!DB;openForm({title:'Expediente de incidencia · '+id,wide:true,note:n2FichaHtml({...f,id}),fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;$('#modal .m-f [data-act=closeModal]').textContent='Cerrar';$('#modal #mok')?.remove();$('#modal .m-x')?.remove();if(DB)n2LeerDetalle(id).catch(e=>{console.error('Leer expediente',e);toast('Motivo: '+e.message);});},
@@ -8584,7 +9116,7 @@ async function n5ConformidadOS(id,datos){
   if(V.some(v=>n5HuellaRefs(v,D)!==huellas[v.id]))throw new Error('El objetivo de una OT cambió. Abre la visita de nuevo.');
   for(const v of V)for(const ot of v.ots)n5ResultadoValidar(v.verificacion.resultadosOT[ot],{id:ot,...D.mantenimientos?.[ot]},v,D);
   if(!fechaHecho(datos.fecha)||!datos.texto?.trim())throw new Error('Indica la conformidad y una fecha válida hasta hoy en Lima.');
-  const conformidad={fecha:datos.fecha,texto:datos.texto.trim(),u:S.me,actaFirmada:o.clase==='OS',...(V.length?{t:n2Sello(),visitaIds:V.map(v=>v.id),pendientesOT:V.flatMap(v=>n5Pendientes(v,D))}:{})};
+  const conformidad={fecha:datos.fecha,texto:datos.texto.trim(),u:S.me,actaFirmada:o.clase==='OS',...(o.clase==='OS'?garantiaDatos(datos.garantiaHasta??o.conformidad?.garantiaHasta,garantiaInicioOS(o,id,datos.fecha,D)):{}),...(V.length?{t:n2Sello(),visitaIds:V.map(v=>v.id),pendientesOT:V.flatMap(v=>n5Pendientes(v,D))}:{})};
   if(V.some(v=>datos.fecha<n3FechaLima(v.verificacion.t)||datos.fecha>today()))throw new Error('La fecha de conformidad debe ser posterior a la verificación y no futura.');
   return {writes:[['ordenesCompra/'+id,n2Tipos({...o,estado:'atendida',conformidad})]]};
  });if(DB)S.data.ordenesCompra[id]=await leerCR('ordenesCompra/'+id);return resultado;
@@ -10284,7 +10816,7 @@ function n3CierresEnInicio(){
  const F=fallas().filter(n3CerradaDenegada).sort((a,b)=>n3Instante(b.cierre.t)-n3Instante(a.cierre.t));
  return F.length?`<section class="card" data-n3-cierres><h3>Regularizaciones denegadas</h3><ul>${F.map(f=>`<li>${n2Boton('fSeguimiento',f.id,esc(f.id+' · '+f.texto),'Abrir incidencia')} · ${N3_CIERRE_DENEGADO}</li>`).join('')}</ul></section>`:'';
 }
-function vInicio(){return vInicioContenido()+(puNivel('incidencias')?exBandejasHtml()+n3CierresEnInicio():'')+(puNivel('mantenimiento')?n5BandejasHtml()+ppAvisosPrevistas():'')+(puNivel('control')&&puNivel('compras')&&puNivel('mantenimiento')?ceBandejas():'');}
+function vInicio(){return vInicioContenido()+(puNivel('incidencias')?exBandejasHtml()+n3CierresEnInicio():'')+(puNivel('mantenimiento')?n5BandejasHtml()+ppAvisosPrevistas()+usoAvisosInicio():'')+(puNivel('control')&&puNivel('compras')&&puNivel('mantenimiento')?ceBandejas():'');}
 function vInicioContenido(){const D=pendientesMenuUI(),criticas=D.F.filter(n2CriticaAbierta),PRI={critica:0,alta:1,media:2,baja:3},cola=[...D.F].sort((a,b)=>(PRI[fallaPrioridad(a)]-PRI[fallaPrioridad(b)])||Number(fallaAtrasada(b))-Number(fallaAtrasada(a))||String(a.plazo||'9999').localeCompare(String(b.plazo||'9999'))),
  tabla=(k,titulo,v,heads,rows,vacio='Nada pendiente')=>!puVista(v)?'':`<section class="v2-panel v3-panel" data-panel="${k}"><header><h3>${titulo}</h3><a href="#${RUTAS[v]}">Ir a ${v==='mantenimientos'?'OT':v==='planes'?'planes':v==='ordenesCompra'?'órdenes':'incidencias'} ›</a></header><div class="tbl-wrap">${rows.length?`<table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,k==='fallas'?rows.length:6).join('')}</tbody></table>`:`<p class="empty">${vacio}</p>`}</div>${k!=='fallas'&&rows.length>6?`<a class="v3-panel-mas" href="#${RUTAS[v]}">Ver las ${rows.length} ›</a>`:''}</section>`,
  fila=(act,id,cols)=>`<tr tabindex="0" data-inicio-act="${act}" data-id="${esc(id)}">${cols.map(c=>`<td title="${esc(c.replace(/<[^>]*>/g,''))}">${c}</td>`).join('')}</tr>`,
@@ -10658,10 +11190,11 @@ function ppFicha(id){
  const V=visitas().filter(v=>v.planId===id).sort((a,b)=>a.fechaProg.localeCompare(b.fechaProg)),siguiente=V.find(v=>['prevista','programada','en_curso'].includes(v.estado));
  openForm({title:p.nombre,wide:true,fields:[],ok:'Cerrar',note:`<dl class="grid2">
  ${n2Dato('Alcance',esc(alcanceNombre(p)+' · '+plOrg(ppBienes(p).length,'bien o equipo','bienes o equipos')))}
- ${n2Dato('Frecuencia',esc(ppFrecuenciaNombre(p.frecuenciaMeses)))}
+ ${n2Dato('Frecuencia',esc(usoFrecuenciaNombre(p)))}
  ${n2Dato('Próxima visita',siguiente?fmtD(siguiente.fechaProg):'Sin programar')}</dl>
- <div class="ot-tipo-botones">${S.admin&&!S.readonly?`${n2Boton('ppEditar',id,'Editar plan','Edita el plan preventivo.')}${p.activo!==false?n2Boton('ppProgramar',id,'Programar','Abre la programación anual de este plan.','primary'):''}`:''}
+ <div class="ot-tipo-botones">${S.admin&&!S.readonly?`${n2Boton('ppEditar',id,'Editar plan','Edita el plan preventivo.')}${p.activo!==false?n2Boton('ppProgramar',id,'Programar','Abre la programación de este plan.','primary'):''}`:''}
  ${n2Boton('ppArchivo',id,'Programa anual','Elige el año y la sede del programa para imprimir o guardar.')}</div>
+ ${usoPlanDetalle(p,id)}
  ${V.length?`<div class="tbl-wrap"><table><thead><tr><th>Visita</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>
  ${V.map((v,i)=>`<tr><td>${n2Boton('viVer',v.id,'Visita '+(v.programaOrden||i+1),'Consulta el detalle de la visita.','link')}</td><td>${fmtD(v.fechaProg)}</td><td>${esc(ppEstadoVisible(v))}</td></tr>`).join('')}
  </tbody></table></div>`:''}`,submit:()=>{}});
@@ -10763,7 +11296,8 @@ const GUIAS_UI = {
     "Pulsa Generar programación, elige planes y fecha de inicio y abre la vista previa.",
     "Revisa las visitas y OT propuestas y las OT fuera de alcance antes de confirmar.",
     "Consulta la programación en Órdenes de trabajo, Por visita; un contrato vigente puede generar una OS en borrador.",
-    "Inicia y completa la visita con trabajo común, tareas y excepciones por OT."
+    "Si el plan vence por uso, el Administrador registra una lectura inicial por bien. Consulta el plan o Inicio para saber cuándo programar.",
+    "Inicia y completa la visita con trabajo común, resultados por tarea y excepciones por bien."
    ]
   ]
  ],
@@ -10774,10 +11308,10 @@ const GUIAS_UI = {
     "Elige Por visita para consultar el grupo de OT o Por orden para las OT individuales y manuales.",
     "Abre el detalle y pulsa Iniciar visita o Iniciar en una OT programada.",
     "En una OT emitida o reprogramada puedes preparar el correo. Revisa el trabajo, lugar y fecha y las líneas omitidas que aparezcan debajo del mensaje.",
-    "Pulsa Completar visita para anotar trabajo común, tareas y excepciones; No atendido cancela esa OT con motivo.",
-    "En una OT individual, Completar guarda fecha real, trabajo, costo y estado final dentro de la OT.",
+    "En cada tarea elige Conforme, Observado o No aplica. Puedes marcar todas las vacías como conformes. Observado y No aplica requieren nota.",
+    "En una OT individual o visita, guarda la fecha real, el trabajo y las tareas. Si el plan vence por uso, anota el valor del medidor cuando lo tengas.",
     "Si la visita tiene una OS en borrador y cambió la cantidad atendible, el administrador puede Actualizar cantidad.",
-    "Abre la OS para revisar su borrador, aprobarlo y registrar la conformidad cuando corresponda."
+    "Al completar una OT o dar conformidad a una OS, puedes registrar hasta cuándo rige la garantía. Registra los hallazgos de las tareas observadas desde el detalle de la OT."
    ]
   ]
  ],
@@ -10788,9 +11322,9 @@ const GUIAS_UI = {
     "Pulsa Nueva orden y elige compra (OC) o servicio (OS).",
     "Elige proveedor y área; añade los ítems con cantidad, unidad y precio sin IGV.",
     "Revisa IGV, cotización, condiciones y observaciones; guarda el borrador.",
-    "Abre el borrador para corregirlo; el administrador puede aprobarlo y asignar su número.",
+    "En el detalle puedes agregar comprobantes antes de la conformidad. El Administrador puede aprobar y asignar el número de la orden.",
     "En una OC u OS aprobada puedes preparar el correo. Revisa las líneas omitidas que aparezcan debajo del mensaje y adjunta la orden desde tu correo.",
-    "Con la orden aprobada, registra fecha y texto de conformidad; en OS confirma que recibiste el acta firmada.",
+    "Registra la conformidad de la orden aprobada. En una OS confirma el acta firmada y anota, si corresponde, la fecha de garantía.",
     "Para detener una orden, el administrador usa Anular y escribe el motivo; el registro se conserva."
    ]
   ]
@@ -12784,8 +13318,7 @@ const AYUDA_ESPECIAL_UI = {
   "areaId": "Se copia al borrador de OS de la visita; su jefatura firma el acta de conformidad."
  },
  "viCompletar": {
-  "trabajo": "Guarda el trabajo común en la visita y en cada OT atendida.",
-  "hechas": "Cada tarea marcada se da por realizada en todas las OT atendidas."
+  "trabajo": "Guarda el trabajo común en la visita y en cada OT atendida."
  },
  "listaUnir": {
   "destino": "Sustituye al valor de origen en los documentos de la vista previa; se conserva en la lista."
@@ -20057,6 +20590,51 @@ tablasNormalizadas=function(D=S.data,U=S.usuarios){
   leeme.filter='A1:F'+leeme.rows.length;
  }
  return resultado;
+};
+
+function agregarHojaPaquete3(R,nombre,columnas,filas){
+ if(!puHoja(nombre))return;
+ R.sheets.push({name:nombre,rows:[columnas.map(v=>({v,s:'h'})),...filas],
+  cols:columnas.map(h=>h==='Tarea'||h==='Nota'?42:24),freeze:1,filter:`A1:${XL.col(columnas.length-1)}${filas.length+1}`});
+ const L=R.sheets.find(h=>h.name==='Léeme');
+ if(!L)return;
+ L.rows.push(...columnas.map(c=>['Campo',nombre,c,'',c,'']),['Conteo',nombre,'','','Filas de datos',filas.length]);
+ const conteo=L.rows.find(r=>r[0]==='Conteo'&&r[1]==='Léeme');
+ if(conteo)conteo[5]+=columnas.length+1;
+ L.filter='A1:F'+L.rows.length;
+}
+function garantiaColumnaExcel(R,nombre,datos,obtener){
+ const hoja=R.sheets.find(h=>h.name===nombre);
+ if(!hoja)return;
+ hoja.rows[0].push({v:'Garantía hasta',s:'h'});
+ hoja.cols.push(24);
+ for(const fila of hoja.rows.slice(1))fila.push(fechaNormalizada(obtener(datos?.[fila[0]?.v??fila[0]])));
+ hoja.filter=`A1:${XL.col(hoja.rows[0].length-1)}${hoja.rows.length}`;
+ const L=R.sheets.find(h=>h.name==='Léeme');
+ if(!L)return;
+ L.rows.push(['Campo',nombre,'Garantía hasta','Fecha','Fecha de vencimiento de la garantía del trabajo.','']);
+ const conteo=L.rows.find(r=>r[0]==='Conteo'&&r[1]==='Léeme');
+ if(conteo)conteo[5]++;
+ L.filter='A1:F'+L.rows.length;
+}
+const tareasTablasBase=tablasNormalizadas;
+tablasNormalizadas=function(D=S.data,U=S.usuarios){
+ const R=tareasTablasBase(D,U);
+ garantiaColumnaExcel(R,'Mantenimientos',D.mantenimientos,m=>m?.garantiaHasta);
+ garantiaColumnaExcel(R,'OrdenesCompra',D.ordenesCompra,o=>o?.conformidad?.garantiaHasta);
+ agregarHojaPaquete3(R,'Tareas OT',['OT','Bien','Tarea','Resultado','Valor','Unidad','Nota'],
+  Object.entries(D.mantenimientos||{}).filter(([,m])=>!m._del).flatMap(([id,m])=>
+   (m.checklist||[]).map(t=>[id,m.equipoId||m.bienId||'',t.t,tareaResultado(t),t.valor??'',t.unidad||'',t.nota||''])));
+ agregarHojaPaquete3(R,'Lecturas de uso',['Plan','Bien','Fecha','Valor','Unidad','Lectura','Servicio','Inicial','Cambio de medidor','Corrige lectura','Nota'],
+  Object.entries(D.planesPreventivos||{}).filter(([,p])=>!p._del).flatMap(([id,p])=>usoHistorial(p,
+   Object.values(D.mantenimientos||{}).filter(m=>!m._del&&m.planId===id)).map(r=>
+    [id,r.bienId,fechaNormalizada(r.fecha),r.valor,r.unidad,r.id,r.otId||'',r.inicial?'Sí':'',r.cambioMedidor?'Sí':'',r.corrigeId||'',r.nota||''])));
+ agregarHojaPaquete3(R,'Comprobantes OC-OS',['Orden','Número de orden','Proveedor','Concepto','Tipo','Serie','Número','Fecha','Importe S/','Ruta','Estado','Motivo de anulación'],
+  Object.entries(D.ordenesCompra||{}).filter(([,o])=>!o._del).flatMap(([id,o])=>
+   (o.comprobantes||[]).map(c=>[id,o.numero||'',D.proveedores?.[o.proveedorId]?.nombre||'',
+    COMPROBANTE_CONCEPTOS[c.concepto],c.tipo,c.serie,c.numero,fechaNormalizada(c.fecha),{v:c.importeCentimos/100,s:'m'},
+    c.ruta||'',c.anulacion?'Anulado':'Vigente',c.anulacion?.motivo||''])));
+ return R;
 };
 
 const z1Estilo=document.createElement('style');
