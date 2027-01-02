@@ -1521,8 +1521,53 @@ const etapaChip = e => chip(ETAPAS[e]?.l || e, ETAPAS[e]?.c || '');
 const condChip = c => c ? chip(c, COND_C[c]??'') : '';
 const operChip = o => o ? chip(o, OPER_C[o]??'') : '';
 const tipoChip = t => t ? `<span class="chip nodot" title="${esc(TIPO[t]||t)}">${esc(t)}</span>` : '';
-const verif = b => b.inv?.r || 'Sin verificar';
-const verifChip = b => chip(verif(b)==='Sin verificar' ? 'Sin verificar' : `${verif(b)} ${fmtD(b.inv.f)}`, RES_C[verif(b)]??'');
+function resultadoAmbientes(x){
+ return x?.resultado==='encontrado'?'Encontrado':x?.resultado==='no_localizado'?'No localizado':null;
+}
+// bienes() copia la ficha, pero conserva las referencias de inventario e historial.
+const verificacionesPorInventario=new WeakMap();
+function ultimaVerificacion(b,D=S.data){
+ const a=b.ultimoInventario,v=b.inv;
+ if(!a)return v;
+ const h=b.hist,p=D.tomas?.[v?.tomaId],t=D.tomas?.[a.tomaId];
+ const c=verificacionesPorInventario.get(a);
+ if(c&&c.inv===v&&c.f===v?.f&&c.idP===v?.tomaId&&c.idA===a.tomaId&&c.anio===a.anio&&
+    c.fecha===a.fecha&&c.resultado===a.resultado&&
+    c.hist===h&&c.n===h?.length&&c.ultimo===h?.at(-1)&&
+    c.p===p&&c.t===t&&c.cierreP===p?.cierre&&c.cierreA===t?.cierre&&
+    c.estadoP===p?.estado&&c.estadoA===t?.estado&&c.nombre===t?.nombre)return c.valor;
+ const r=resultadoAmbientes(a);
+ if(!r)return v;
+ const valor=calcularVerificacion(a,v,h,p,t,r);
+ verificacionesPorInventario.set(a,{inv:v,f:v?.f,idP:v?.tomaId,idA:a.tomaId,anio:a.anio,
+  fecha:a.fecha,resultado:a.resultado,
+  hist:h,n:h?.length,ultimo:h?.at(-1),p,t,cierreP:p?.cierre,cierreA:t?.cierre,
+  estadoP:p?.estado,estadoA:t?.estado,nombre:t?.nombre,valor});
+ return valor;
+}
+function calcularVerificacion(a,v,hist,p,t,r){
+ if(v?.f){
+  const dia=fechaLima(v.f),anual=fechaLima(a.fecha||'');
+  if(dia>anual)return v;
+  if(dia===anual){
+   // La toma puntual guarda solo el día. El historial conserva el orden de aplicación.
+   const ultimo=hist?.findLast(h=>h.toma&&(h.toma===v.tomaId||h.toma===a.tomaId));
+   const puntual=String(v.f).length===10?p?.cierre:v.f;
+   const diferencia=n3Instante(puntual)-n3Instante(t?.cierre||a.fecha);
+   if(diferencia>0||(!diferencia&&ultimo&&ultimo.toma===v.tomaId))return v;
+  }
+ }
+ return {r,f:fechaLima(a.fecha),tomaId:a.tomaId,toma:t?.nombre||'Inventario '+a.anio};
+}
+function inventarioGuardado(b,tid){
+ return b?.ultimoInventario?.tomaId===tid?b.ultimoInventario:
+  b?.hist?.findLast(h=>h.prev?.ultimoInventario?.tomaId===tid)?.prev.ultimoInventario;
+}
+const verif = b => ultimaVerificacion(b)?.r || 'Sin verificar';
+const verifChip=b=>{
+ const v=ultimaVerificacion(b);
+ return chip(v?.r?`${v.r} ${fmtD(v.f)}`:'Sin verificar',RES_C[v?.r]??'');
+};
 const ubic = b => b.ubicacion || [b.sede, b.piso && (/^\d/.test(b.piso)?'Piso '+b.piso:b.piso), b.ambiente].filter(Boolean).join(' · ');
 const ubVals = v => ({sede:v.sede||'', piso:v.piso||'', ambiente:v.ambiente||'', ubicacion:ubic({sede:v.sede, piso:v.piso, ambiente:v.ambiente})});
 function deepMerge(a,b){ for(const k in b){ const v=b[k]; if(v && typeof v==='object' && !Array.isArray(v) && a[k] && typeof a[k]==='object' && !Array.isArray(a[k])) deepMerge(a[k],v); else a[k]=v; } return a; }
@@ -1532,7 +1577,8 @@ let toastT;
 const codigosDelRender=new Map();
 function codigoCortoBase(id,col){
  const uuid=/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
- const corto=id.replace(uuid,v=>v.slice(0,8));
+ const visible=col==='fallas'?id.replace(/^(FA-\d{8}-[\da-f-]{36})-T\d+-.*$/i,'$1'):id;
+ const corto=visible.replace(uuid,v=>v.slice(0,8));
  if(col==='mantenimientos'&&corto.length===8&&corto!==id){
   const fecha=fechaLima(S.data.mantenimientos?.[id]?.creado).replaceAll('-','');
   return ['OT',fecha,corto].filter(Boolean).join('-');
@@ -1669,7 +1715,11 @@ function avisoCodigosImportacionHtml(avisos){return avisos?.length?`<div class="
 function codigosContablesBusqueda(b){return [...new Set([b.codCont,b.regularizacionCodigo?.anterior,...(b.hist||[]).filter(h=>h.tipo==='Código contable corregido').map(h=>h.prev?.codCont)].map(codigoContableKey).filter(Boolean))];}
 function esRegistroDuplicado(b){return b?.registroDuplicado?.activo===true;}
 function duplicadoEnToma(t,id,b=S.data.bienes[id]){return esRegistroDuplicado(b)&&(t.esperados||[]).includes(id)&&t.estado==='abierta'&&(!esAnual(t)||estadoCR(t,crFijo(t,id))!=='cerrada');}
-function resultadoToma(t,id,C=conteos(t.id)){if(i27Modo(t))return C[id]?.r||(t.fase==='conteo'?'Pendiente':'No localizado');if(duplicadoEnToma(t,id))return 'Por conciliar';return C[id]?.r||((t.estado==='cerrada'||(esAnual(t)&&estadoCR(t,crFijo(t,id))==='cerrada'))?'No localizado':'Pendiente');}
+function resultadoToma(t,id,C=conteos(t.id)){
+ if(i27Modo(t)&&t.estado==='cerrada')
+ return resultadoAmbientes(inventarioGuardado(S.data.bienes[id],t.id))||C[id]?.r||'Resultado sin cargar';
+ if(i27Modo(t))return C[id]?.r||(t.fase==='conteo'?'Pendiente':'No localizado');
+ if(duplicadoEnToma(t,id))return 'Por conciliar';return C[id]?.r||((t.estado==='cerrada'||(esAnual(t)&&estadoCR(t,crFijo(t,id))==='cerrada'))?'No localizado':'Pendiente');}
 function conteoDuplicado(d,b){if(!esRegistroDuplicado(b))return d;if(!d)throw new Error('Este registro duplicado debe permanecer Por conciliar. Desmárcalo como administrador para resolverlo.');return {...d,r:'Por conciliar',registroDuplicado:true};}
 async function guardarEdicionFicha(id,campos,motivo,esperada){
  return transaccionCR([`bienes/${id}`],([b])=>{
@@ -2086,7 +2136,7 @@ function tomaProg(t){
  for(const id of ids){
   const b=S.data.bienes[id];
   const final=porAmbientes&&t.estado==='cerrada'
-   ?[b?.ultimoInventario,...(b?.hist||[]).map(h=>h.prev?.ultimoInventario)].find(x=>x?.tomaId===t.id):null;
+   ?inventarioGuardado(b,t.id):null;
   const r=final?(final.resultado==='encontrado'?'Encontrado':final.resultado==='no_localizado'?'No localizado':'Pendiente')
    :porAmbientes&&t.estado==='cerrada'?C[id]?.r:resultadoToma(t,id,C);
   if(r==='Encontrado')enc++;
@@ -2170,7 +2220,8 @@ function vResumen(){
   const B=bienes(); const actC=B.filter(b=>ACTIVOS.includes(b.etapa)),act=actC.filter(b=>b.clase!=='agrupador');
   if(!B.length) return fallasResumenHtml()+emptyStart();
   const af=actC.filter(b=>b.tipo==='AF').length, bm=actC.filter(b=>b.tipo==='BM').length;
-  const sinV=act.filter(b=>!b.inv).length, nol=act.filter(b=>b.inv?.r==='No localizado').length;
+  const verificaciones=act.map(b=>ultimaVerificacion(b));
+  const sinV=verificaciones.filter(v=>!v).length,nol=verificaciones.filter(v=>v?.r==='No localizado').length;
   const enMant=B.filter(b=>b.etapa==='mantenimiento').length;
   const malos=act.filter(b=>b.condicion==='Malo'||b.oper==='Inoperativo').length;
   const M=mants(); const venc=M.filter(m=>mEstado(m)==='vencido'); const prox=M.filter(m=>m.estado==='programado' && m.fechaProg>=today() && daysFrom(m.fechaProg)<=30);
@@ -2193,11 +2244,11 @@ function vResumen(){
   const compartidosHtml=atencionCodigosCompartidos();
   const attHtml = att.length ? `<div class="list">${att.slice(0,8).map(a=>`<div class="li"><div class="grow"><button class="btn link" data-act="${a.ot?'fVerOT':'openBien'}" data-id="${esc(a.ot||a.id)}">${esc(a.t)}</button><div class="small muted">${esc(a.d)}</div></div>${chip(a.ch,a.c)}</div>`).join('')}${att.length>8?`<div class="li small muted">y ${att.length-8} más…</div>`:''}</div>` : compartidosHtml?'':`<p class="hint">Nada pendiente por ahora. Aquí aparecerán mantenimientos vencidos, requerimientos por aprobar y bajas por revisar.</p>`;
   const X=orgCtx(),porArea=new Map(),porCR=new Map();let asignadas=0,equivalentes=0;
-  const sumar=(M,k,b)=>{const n=M.get(k)||{v:0,s:0};b.inv&&b.inv.r!=='No localizado'?n.v++:n.s++;M.set(k,n);};
-  for(const b of act){
-    const o=b2Org(b),a=areaDeBien(o,X)||'';sumar(porArea,a,b);
+  const sumar=(M,k,v)=>{const n=M.get(k)||{v:0,s:0};v&&v.r!=='No localizado'?n.v++:n.s++;M.set(k,n);};
+  for(let i=0;i<act.length;i++){
+    const b=act[i],v=verificaciones[i],o=b2Org(b),a=areaDeBien(o,X)||'';sumar(porArea,a,v);
     if(a){if(o.areaId===a)asignadas++;else equivalentes++;}
-    const cr=crActual(o);sumar(porCR,cr===SIN_CR?(o.area||'Sin CR asignado'):cr,b);
+    const cr=crActual(o);sumar(porCR,cr===SIN_CR?(o.area||'Sin CR asignado'):cr,v);
   }
   // La fila sin área se conserva, incluso si su cantidad es cero; ambas sumas son completas.
   if(!porArea.has(''))porArea.set('',{v:0,s:0});
@@ -2280,7 +2331,7 @@ function filaBienB2Base(b,X,cls=''){
  const tipo=b.sistemaId?(eqTipos(sistema)[b.tipoEq]||'')+' · '+(SIS[sistema]?.n||''):b.categoria;
  const detalle=[tipo,b.marca,b.modelo,b.capacidad].filter(Boolean).join(' · ');
  const condicion=condChip(b.condicion),resultado=verif(b);
- const textoVerificacion=resultado==='Sin verificar'?resultado:`${resultado} ${fmtD(b.inv.f)}`;
+ const textoVerificacion=resultado==='Sin verificar'?resultado:`${resultado} ${fmtD(ultimaVerificacion(b).f)}`;
  const verificacion=chip(textoVerificacion,RES_C[resultado]??''),zona=b.pt?z1Vigente(b):'';
  const area=arNombre(areaDeBien(b,X))||'Sin área';
  const sinLugar=b.sistemaId&&!b.espacioId, lugar=sinLugar?'Por ubicar':ubicBien(b)||'Por confirmar';
@@ -2429,7 +2480,7 @@ function agrupadorModal(modo){
  else{const g=igualesActual();if(!g)return;actual=agrupadorGrupo(g);keys=[g.key];titulo='Cambiar agrupador';nota=`Grupo «${esc(g.nombre)}» · ${plOrg(g.items.length,'bien','bienes')}. Las descripciones, el grupo y los conteos no cambian.`;}
  openForm({title:titulo,note:nota,fields:[{k:'valor',l:'Agrupador',v:actual,req:true,full:true,list:'agrupadores'}],ok:'Guardar agrupador',submit:async v=>{try{await cambiarAgrupador({keys,valor:v.valor,accion:modo,firma:firmaDatos(S.data.config.agrupadores||null)});}catch(e){return {error:e.message};}if(modo==='renombrar')S.grAgr=agrupadorTexto(v.valor);toast('Agrupador actualizado.');render();}});
 }
-function datoGrupo(b,t){const c=t?limpioConteo(conteos(t.id)[b.id]):null;return {c,r:t?resultadoToma(t,b.id):b.inv?.r||'Pendiente',u:c?ubic(c):t?'Sin registrar en la toma':ubic(b)||'Sin ubicación',estado:c?c.c||'Por evaluar':t?'Sin registrar':b.condicion||'Por evaluar'};}
+function datoGrupo(b,t){const c=t?limpioConteo(conteos(t.id)[b.id]):null;return {c,r:t?resultadoToma(t,b.id):ultimaVerificacion(b)?.r||'Pendiente',u:c?ubic(c):t?'Sin registrar en la toma':ubic(b)||'Sin ubicación',estado:c?c.c||'Por evaluar':t?'Sin registrar':b.condicion||'Por evaluar'};}
 function gruposBienes(L,t){const M=new Map();for(const b of L){const key=grupoId(b);if(!M.has(key))M.set(key,{key,nombre:grupoNombre(key),items:[],ver:0,pend:0,h:0,n:0,ubic:new Map(),est:{}});const g=M.get(key),d=datoGrupo(b,t);g.items.push(b);g.h+=Number(b.valorHist)||0;g.n+=Number(b.valorNeto)||0;if(d.r==='Pendiente')g.pend++;else g.ver++;g.ubic.set(d.u,(g.ubic.get(d.u)||0)+1);g.est[d.estado]=(g.est[d.estado]||0)+1;}return [...M.values()].sort((a,b)=>b.items.length-a.items.length||a.nombre.localeCompare(b.nombre,'es'));}
 const igIds=L=>rangoIds(L.filter(b=>b.idEtq!=null).map(b=>Number(b.idEtq)));
 function igIdsHtml(L){const txt=igIds(L);if(!txt)return 'Sin ID';const p=txt.split(', ');if(p.length<=3&&txt.length<=36)return esc(txt);return `<details class="gr-ids" title="${esc(txt)}"><summary>${esc(p.slice(0,2).join(', '))} <span class="gr-ids-mas">+${p.length-2} rangos ▾</span></summary><div class="gr-ids-todos">${esc(txt)}</div></details>`;}
@@ -2638,8 +2689,8 @@ function resumenLugares(t){
  return `<section data-lugares><b>En otro ambiente · ${L.length}</b>${L.map(d=>`<p>${esc(d.codigo)} · ${esc(d.bien)} · ${esc(d.ref)} → ${esc(d.hallado)} ${e2Escritor()?c1Boton('e2Mover','Mover este bien',d.id,`data-destino="${esc(d.destino||'')}"`):''}</p>`).join('')}</section>`;
 }
 function avisoLugarFicha(id,b){
- const tid=b.inv?.tomaId,t=S.data.tomas?.[tid];
- if(!t||i27Modo(t)||b.inv.r!=='Encontrado')return '';
+ const tid=ultimaVerificacion(b)?.tomaId,t=S.data.tomas?.[tid];
+ if(!t||i27Modo(t)||ultimaVerificacion(b).r!=='Encontrado')return '';
  if(DB&&puNivel('inventario')&&!S.data['tomas/'+tid+'/conteos'])subscribe('tomas/'+tid+'/conteos');
  const c=conteos(tid)[id],d=diferenciaLugar({...t,id:tid},id,c,mapaAmbientesConteo());
  if(d&&c.t&&b.hist?.some(h=>{
@@ -2759,7 +2810,7 @@ function renderDrawer(){
   const cuerpo=d.querySelector('.dr-b');
   const desplazamiento=mismaFicha&&cuerpo?[d.scrollTop,cuerpo.scrollTop]:null;
   if(!b){ d.innerHTML=`<div class="dr-h"><div class="row between"><h2>Bien eliminado</h2><button class="btn ghost dr-close" data-act="closeBien" aria-label="Cerrar">✕</button></div></div>`; return; }
-  const id=S.sel; const e=b.etapa;
+  const id=S.sel,e=b.etapa,verificacion=ultimaVerificacion(b);
   const A=[];
   if(e==='requerimiento') A.push(['aprobar','Aprobar','primary'],['rechazar','Rechazar','danger']);
   if(e==='aprobado') A.push(['recibir','Registrar recepción','primary']);
@@ -2782,7 +2833,7 @@ function renderDrawer(){
     ${fallasFichaHtml(id)}
     ${ecoFichaHtml(id,b)}
     <section><h3 class="sec">Estado</h3>${(()=>{ const v=(x)=>x&&x!=='Por evaluar'?esc(x):'<span class="sinev">Sin evaluar</span>'; return `<dl class="estbox"><div><dt>Conservación</dt><dd>${v(b.condicion)}</dd></div><div><dt>Operatividad</dt><dd>${v(b.oper)}</dd></div><div><dt>Tipo</dt><dd>${b.tipo?`${esc(TIPO[b.tipo]||b.tipo)} (${esc(b.tipo)})`:'<span class="sinev">Sin definir</span>'}</dd></div></dl>`; })()}</section>
-    <section><h3 class="sec">Ubicación y custodio</h3>${S.data.espacios?.[b.espacioId]?.nivel==='piso' ? '<p class="hint">Ubicación por precisar.</p>' : !b.espacioId&&b.inv?.toma==='Alta' ? '<p class="hint">Ubicación sin vincular.</p>' : ''}${sinUb?`<p class="hint">Aún no se conoce dónde está ni quién lo usa. Se completa al verificarlo en una toma de inventario.</p>`:''}<dl class="kv">${kv('Sede / edificio',b.espacioId&&S.data.espacios[b.espacioId]?espRuta({id:b.espacioId,...S.data.espacios[b.espacioId]}).slice(0,2).join(' · '):nombreSede(b.sede))}${kv('Piso',p4LugarFicha(b).piso)}${kv('Ambiente',p4LugarFicha(b).ambiente)}${z1FichaUbicacion(b,kv)}${kv('Custodio / usuario',b.responsable)}${kv('Área',areaFicha({...b,id}))}${kv('Última verificación', b.inv? `${b.inv.r} · ${fmtD(b.inv.f)} · ${b.inv.toma||''}` : 'Sin verificación física')}${avisoLugarFicha(id,b)}${b.crs && b.crs.includes(';')?kv('CR asociados',b.crs,false,true):''}</dl>${(()=>{ const r=ambDe(b.amb); return r?`<div class="miniwrap">${z1PlanoHtml(r.p,{hl:r.a.id,mini:true})}<div class="small muted">Plano ${esc(planoNombre(r.p))} · ${esc(r.a.nombre)} <button class="btn link small" data-act="plOpen" data-id="${esc(r.p.id)}">Ver plano</button></div></div>`:''; })()}</section>
+    <section><h3 class="sec">Ubicación y custodio</h3>${S.data.espacios?.[b.espacioId]?.nivel==='piso' ? '<p class="hint">Ubicación por precisar.</p>' : !b.espacioId&&verificacion?.toma==='Alta' ? '<p class="hint">Ubicación sin vincular.</p>' : ''}${sinUb?`<p class="hint">Aún no se conoce dónde está ni quién lo usa. Se completa al verificarlo en una toma de inventario.</p>`:''}<dl class="kv">${kv('Sede / edificio',b.espacioId&&S.data.espacios[b.espacioId]?espRuta({id:b.espacioId,...S.data.espacios[b.espacioId]}).slice(0,2).join(' · '):nombreSede(b.sede))}${kv('Piso',p4LugarFicha(b).piso)}${kv('Ambiente',p4LugarFicha(b).ambiente)}${z1FichaUbicacion(b,kv)}${kv('Custodio / usuario',b.responsable)}${kv('Área',areaFicha({...b,id}))}${kv('Última verificación', verificacion? `${verificacion.r} · ${fmtD(verificacion.f)} · ${verificacion.toma||''}` : 'Sin verificación física')}${avisoLugarFicha(id,b)}${b.crs && b.crs.includes(';')?kv('CR asociados',b.crs,false,true):''}</dl>${(()=>{ const r=ambDe(b.amb); return r?`<div class="miniwrap">${z1PlanoHtml(r.p,{hl:r.a.id,mini:true})}<div class="small muted">Plano ${esc(planoNombre(r.p))} · ${esc(r.a.nombre)} <button class="btn link small" data-act="plOpen" data-id="${esc(r.p.id)}">Ver plano</button></div></div>`:''; })()}</section>
     ${afSistemasHtml(id)}
     <section><h3 class="sec">Datos del bien</h3><dl class="kv">${kv('Agrupador',agrupador({id,...b}))}${kv('Grupo de bienes',grupoNombre(grupoId({id,...b})))}${kv('Categoría',b.categoria)}${kv('Marca y modelo',[b.marca,b.modelo].filter(Boolean).join(' '))}${kv('N.º de serie / placa',b.serie,true)}${kv('Código contable',b.codCont,true)}${kv('Fecha de adquisición',b.fechaAdq?fmtD(b.fechaAdq):'')}${kv('Fecha de alta',b.fechaAlta?fmtD(b.fechaAlta):'')}${kv('Valor histórico',money(b.valorHist))}${kv('Valor neto',money(b.valorNeto))}${kv('Proveedor',b.proveedor)}${kv('Documento de ingreso',b.documento)}${kv('Referencia documental',b.refDoc,false,true)}${kv('Observación documental',b.obsDoc,false,true)}${e==='baja'||e==='baja_solicitada'?kv('Motivo de baja',b.motivoBaja,false,true):''}${e==='baja'?kv('Destino',b.destinoBaja):''}${kv('Observaciones',b.obs,false,true)}</dl></section>
     <section><h3 class="sec">Órdenes de trabajo</h3>${M.length?`<div class="list">${M.map(m=>{const es=mEstado(m);return `<div class="li"><div class="grow"><div class="t">${esc(m.tipo)} · ${esc(m.descripcion||'')}</div><div class="small muted">${es==='completado'?'Realizado '+fmtD(m.fechaReal):'Programado '+fmtD(m.fechaProg)}${m.tecnico?' · '+esc(m.tecnico):''}${m.resultado?' · '+esc(m.resultado):''}</div></div>${es==='vencido'?chip('Vencido','c-bad'):chip(MEST[es]?.l||es,MEST[es]?.c||'')}</div>`;}).join('')}</div>`:`<p class="hint">Sin mantenimientos registrados.</p>`}</section>
@@ -2812,7 +2863,7 @@ function b2PodcHtml(id,b){const eqIds=new Set([id,...Object.entries(S.data.equip
  F=fallasOrdenadas().filter(f=>fallaObjetivos(f).includes(id)&&!['cerrada','descartada','duplicada'].includes(f.clase==='incidencia'?n2Etapa(f):f.estado)),
  x=b.espacioId&&S.data.espacios?.[b.espacioId],donde=x?espRuta({...x,id:b.espacioId}).slice(-2).join(' › '):(ubic(b)||'Sin ubicar'),area=areaFicha({...b,id}),
  estado=b.clase==='agrupador'?`${plOrg(unidadesDe(id).length,'unidad','unidades')}`:(b.sistemaId||b.oper&&b.oper!=='Por evaluar'?(b.oper||'No probado'):(b.condicion&&b.condicion!=='Por evaluar'?b.condicion:'Sin evaluar')),
- verif=b.inv?` · ${b.inv.r}`:'';
+ verif=ultimaVerificacion(b)?` · ${ultimaVerificacion(b).r}`:'';
  return `<div class="b2-podc" data-b2-podc aria-label="Resumen PODC del bien"><div><b>Planificar</b><span>${prox?'Preventivo '+esc(fmtD(prox.fechaProg)):'Sin preventivo programado'}</span></div><div><b>Organizar</b><span>${esc(donde)} · ${esc(area)}</span></div><div><b>Dirigir</b><span>${F.length} ${F.length===1?'incidencia abierta':'incidencias abiertas'} · ${abiertas.length} OT</span>${abiertas.map(otEnCurso).join('')}</div><div><b>Controlar</b><span>${esc(estado+verif)}</span></div></div>`;}
 function b2FichaUI(id,b){const d=$('#drawer');if(!d||!b)return;const h=d.querySelector('.dr-h');if(h&&!d.querySelector('[data-b2-podc]'))h.insertAdjacentHTML('beforeend',b2PodcHtml(id,b));
  const ident=d.querySelector('#ficha-Datos dl.kv');if(ident&&!ident.querySelector('[data-b2-ident]')){const s=b.sistemaId&&S.data.sistemas?.[b.sistemaId];
@@ -2841,7 +2892,7 @@ function openForm({title, fields, submit, note, ok='Guardar', danger=false, wide
     else if(x.t==='checks'){ const sel=new Set((Array.isArray(v)?v:[]).map(String)); return `<div class="fld ${x.full?'full':''}" role="group" aria-labelledby="${id}-l"><span class="flbl" id="${id}-l">${esc(x.l)}${x.req?' <span class="req" aria-hidden="true">*</span>':''}</span><div class="checks" id="${id}">${x.opts.map(o=>{ const [val,lab,det]=Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" name="${x.k}" value="${esc(val)}" ${sel.has(String(val))?'checked':''}><span>${esc(lab)}${det?`<span class="small muted"> · ${esc(det)}</span>`:''}</span></label>`; }).join('')||'<span class="small muted">No hay opciones.</span>'}</div>${x.help?`<span class="help">${esc(x.help)}</span>`:''}</div>`; }
     else inp=`<input class="inp" id="${id}" name="${x.k}" type="${x.t||'text'}" value="${esc(v)}" placeholder="${esc(x.ph||'')}" ${x.list?`data-sug="${x.list}" autocomplete="off"`:''} ${x.t==='number'?'step="any" min="0" inputmode="decimal"':''}>${x.list?'<div class="sug" hidden></div>':''}`;
     return `<div class="fld ${x.full?'full':''}"><label for="${id}">${esc(x.l)}${x.req?' <span class="req" aria-hidden="true">*</span>':''}</label>${inp}${x.help?`<span class="help">${esc(x.help)}</span>`:''}</div>`; }).join('');
-  const m=$('#modal'); m.classList.toggle('wide',wide); m.classList.remove('xwide','orden-pasos');delete m.dataset.ocPaso;
+  const m=$('#modal'); m.classList.toggle('wide',wide); m.classList.remove('xwide','orden-pasos','v2-orden');delete m.dataset.ocPaso;
   m.innerHTML=`<form method="dialog" data-form="modal" novalidate><div class="m-h"><h2>${esc(textoCodigosVisibles(title))}</h2><button type="button" class="btn ghost m-x" data-act="closeModal" aria-label="Cerrar">✕</button></div><div class="m-b"><p class="err" id="ferr" role="alert" tabindex="-1" hidden></p>${note?`<div class="m-note">${note}</div>`:''}${f}<div class="m-extra" id="mextra"></div></div><div class="m-f"><button type="button" class="btn" data-act="closeModal">Cancelar</button><button type="submit" class="btn ${danger?'danger':'primary'}" id="mok">${esc(ok)}</button></div></form>`;
   formCtx={fields, submit, admin:ADMIN_ACT.has(accionActual), lectura:RO_OK.includes(accionActual)||I27_LECTURA.has(accionActual)};
   aplicarPermisos();
@@ -3245,7 +3296,9 @@ const ACT = {
     setTimeout(()=>{ const t=$('#ff-tipo'), c=$('#ff-codigo'); if(t&&c) t.addEventListener('change',()=>{ if(/^(AF|BM)-\d+$/.test(c.value)) c.value=nextCode(t.value); }); },0); },
   aprobar(id){ openForm({title:'Aprobar requerimiento', fields:[{k:'com',l:'Comentario (opcional)',t:'textarea',full:true}], ok:'Aprobar', submit:async v=>{ await bienPatch(id,{etapa:'aprobado'}, ev('Requerimiento aprobado', v.com)); toast('Aprobado. Queda pendiente de adquisición.'); } }); },
   rechazar(id){ openForm({title:'Rechazar requerimiento', fields:[{k:'mot',l:'Motivo',t:'textarea',req:true,full:true}], ok:'Rechazar', danger:true, submit:async v=>{ await bienPatch(id,{etapa:'rechazado'}, ev('Requerimiento rechazado', v.mot)); toast('Requerimiento rechazado.'); } }); },
-  recibir(id){ const b=S.data.bienes[id]; openForm({title:'Registrar recepción', note:'El bien llegó y está en almacén. Luego dale de alta para asignarlo.', fields:[{k:'proveedor',l:'Proveedor',list:'proveedor',req:true}, {k:'documento',l:'Documento (OC, guía, factura)',req:true,ph:'Ej.: OC-0451 / F001-2389'}, {k:'fechaRec',l:'Fecha de recepción',t:'date',v:today(),req:true}, F.marca(b.marca), F.modelo(b.modelo), F.serie(b.serie)],
+  recibir(id){ const b=S.data.bienes[id];
+    const oc=ecoOrdenes().find(o=>o.clase==='OC'&&['aprobada','atendida'].includes(o.estado)&&o.items?.some(x=>x.bienId===id));
+    openForm({title:'Registrar recepción', note:'El bien llegó y está en almacén. Luego dale de alta para asignarlo.', fields:[{k:'proveedor',l:'Proveedor',list:'proveedor',v:S.data.proveedores?.[oc?.proveedorId]?.nombre||'',req:true}, {k:'documento',v:oc?.numero||'',l:'Documento (OC, guía, factura)',req:true,ph:'Ej.: OC-0451 / F001-2389'}, {k:'fechaRec',l:'Fecha de recepción',t:'date',v:today(),req:true}, F.marca(b.marca), F.modelo(b.modelo), F.serie(b.serie)],
     submit:async v=>{ const {campos,evento}=bienRecepcion(v);await bienPatch(id,campos,evento); toast('Recepción registrada.'); } }); },
   alta(id){
     const b=S.data.bienes[id],desdeOC=!!(b.origenCompra||b.hist?.some(h=>h.tipo==='Recepción en almacén'&&h.ocId));
@@ -3449,7 +3502,7 @@ const ACT = {
   openBien(id){ openBien(id); }, closeBien(){ closeBien(); }, closeModal(){ if(S.cierreRun){ S.abortar=true; modalProgress('Cancelando… se revertirán las fichas ya actualizadas.'); return; } if(!S.busy){ S._imp=null; $('#modal').close(); } },
   copiarBienes(){
    const cab=['Código ADM','Descripción','Categoría','Marca','Modelo','Serie/placa','Área operativa','Ubicación','Custodio','Conservación','Operatividad','Etapa','Verificación','Fecha de verificación','Zona'],X=orgCtx();
-   const filas=filtered().map(b=>[b.codigo,b.nombre,b.categoria,b.marca,b.modelo,b.serie,arNombre(areaDeBien(b,X)),ubicBien(b),b.responsable,b.condicion,b.oper,ETAPAS[b.etapa]?.l,verif(b),b.inv?.f,z1Vigente(b)]);
+   const filas=filtered().map(b=>[b.codigo,b.nombre,b.categoria,b.marca,b.modelo,b.serie,arNombre(areaDeBien(b,X)),ubicBien(b),b.responsable,b.condicion,b.oper,ETAPAS[b.etapa]?.l,verif(b),ultimaVerificacion(b)?.f,z1Vigente(b)]);
    const texto=[cab,...filas].map(f=>f.map(x=>String(x??'').replace(/[\t\r\n]/g,' ')).join('\t')).join('\n');
    copyText(texto,`${plOrg(filas.length,'bien','bienes')} copiados. Pégalos en Excel.`);
   },
@@ -4770,12 +4823,12 @@ function tablasNormalizadas(datos=S.data,usuarios=S.usuarios){
  const B=entries(D.bienes),T=entries(D.tomas),C=Object.entries(D).filter(([p])=>/^tomas\/[^/]+\/conteos$/.test(p));
  const indiceContable=indiceCodigosContables(B.map(([id,b])=>({id,...b})));
  const rangos=new Set();for(const [id,l]of entries(cfg))if(id.startsWith('toma-r5-'))for(const x of l.prev||[])rangos.add(`${l.toma}/${x.id}/${x.nuevo?.t||''}`);
- add('Bienes',['BienID','IDEtiqueta','CodigoContable','Descripcion','GrupoDeBienes','Tipo','Categoria','Seccion','Cuenta','Marca','Modelo','Serie','CR','CRNombre','PrioridadCR','CROriginal','Sede','Piso','Ambiente','AmbienteID','Cuadrante','Custodio','Conservacion','Operatividad','Etapa','FechaAdquisicion','ValorHistorico','ValorNeto','UltimaVerificacion','ResultadoUltimaToma','Código contable compartido en la fuente','Creado','Actualizado','Código contable compartido','Registro duplicado','Motivo de registro duplicado','Propuesta','Agrupador'],B.map(([id,b])=>[id,num(b.idEtq),txt(b.codCont),b.nombre||'',grupoNombre(grupoId({id,...b})),b.tipo||'',b.categoria||'',b.seccion||'',txt(b.cuenta),b.marca||'',b.modelo||'',b.serie||'',txt(b.crToma),b.crTomaNombre||cfg.crPrioridad?.crs?.[b.crToma]?.nombre||'',num(b.prioridadCR),txt(b.crOriginal),b.sede||'',txt(b.piso),p4LugarFicha(b,D).ambiente||'',b.amb||'',b.cuad||'',b.responsable||'',b.condicion||'',b.oper||'',b.etapa||'',fechaNormalizada(b.fechaAdq),cash(b.valorHist),cash(b.valorNeto),fechaNormalizada(b.inv?.f),b.inv?.r||'',b.dupRegistro?'Sí':'No',fechaNormalizada(b.creado),fechaNormalizada(b.act||b._m),paresCodigo(id,b,null,indiceContable).length?'Sí':'No',esRegistroDuplicado(b)?'Sí':'No',esRegistroDuplicado(b)?b.registroDuplicado.motivo:'',esRegistroDuplicado(b)?PROPUESTA_DUPLICADO:'',agrupador({id,...b})]));
+ add('Bienes',['BienID','IDEtiqueta','CodigoContable','Descripcion','GrupoDeBienes','Tipo','Categoria','Seccion','Cuenta','Marca','Modelo','Serie','CR','CRNombre','PrioridadCR','CROriginal','Sede','Piso','Ambiente','AmbienteID','Cuadrante','Custodio','Conservacion','Operatividad','Etapa','FechaAdquisicion','ValorHistorico','ValorNeto','UltimaVerificacion','ResultadoUltimaToma','Código contable compartido en la fuente','Creado','Actualizado','Código contable compartido','Registro duplicado','Motivo de registro duplicado','Propuesta','Agrupador'],B.map(([id,b])=>[id,num(b.idEtq),txt(b.codCont),b.nombre||'',grupoNombre(grupoId({id,...b})),b.tipo||'',b.categoria||'',b.seccion||'',txt(b.cuenta),b.marca||'',b.modelo||'',b.serie||'',txt(b.crToma),b.crTomaNombre||cfg.crPrioridad?.crs?.[b.crToma]?.nombre||'',num(b.prioridadCR),txt(b.crOriginal),b.sede||'',txt(b.piso),p4LugarFicha(b,D).ambiente||'',b.amb||'',b.cuad||'',b.responsable||'',b.condicion||'',b.oper||'',b.etapa||'',fechaNormalizada(b.fechaAdq),cash(b.valorHist),cash(b.valorNeto),fechaNormalizada(ultimaVerificacion(b,D)?.f),ultimaVerificacion(b,D)?.r||'',b.dupRegistro?'Sí':'No',fechaNormalizada(b.creado),fechaNormalizada(b.act||b._m),paresCodigo(id,b,null,indiceContable).length?'Sí':'No',esRegistroDuplicado(b)?'Sí':'No',esRegistroDuplicado(b)?b.registroDuplicado.motivo:'',esRegistroDuplicado(b)?PROPUESTA_DUPLICADO:'',agrupador({id,...b})]));
  add('Historial',['BienID','Fecha','Evento','Detalle','Usuario','TomaID'],B.flatMap(([id,b])=>(b.hist||[]).map(h=>[id,fechaNormalizada(h.t),h.tipo||'',h.det||'',nombre(h.u),h.toma||''])));
  add('Tomas',['TomaID','Nombre','Estado','Alcance','Inicio','Cierre','Esperados','Encontrados','NoLocalizados','PorConciliar','Sobrantes'],T.map(([id,t])=>{const c=D[`tomas/${id}/conteos`]||{},ids=new Set(t.esperados||[]),n=r=>[...ids].filter(bid=>c[bid]?.r===r||(r==='No localizado'&&(t.estado==='cerrada'||(esAnual(t)&&estadoCR(t,crFijo(t,bid))==='cerrada'))&&!c[bid])).length;return [id,t.nombre||'',t.estado||'',t.alcance||'',fechaNormalizada(t.creado),fechaNormalizada(t.cierre),ids.size,n('Encontrado'),n('No localizado'),n('Por conciliar'),(t.sobrantes||[]).reduce((n,s)=>n+(Number(s.cant)||1),0)];}));
  add('Conteos',['TomaID','BienID','IDEtiqueta','Resultado','Sede','Piso','Ambiente','AmbienteID','Cuadrante','Conservacion','Operatividad','Cantidad','Observacion','Usuario','Fecha','Origen','ArchivoOrigen'],C.flatMap(([p,c])=>entries(c).map(([bid,v])=>{const tid=p.split('/')[1];return [tid,bid,num(D.bienes?.[bid]?.idEtq),v.r||'',v.sede||'',txt(v.piso),v.ambiente||'',v.amb||'',v.cuad||'',v.c||'',v.o||'',num(v.cant),v.obs||'',nombre(v.u),fechaNormalizada(v.t),v.imp?'importación':v.origen|| (rangos.has(`${tid}/${bid}/${v.t||''}`)?'rango':'manual (origen no conservado)'),v.imp?(typeof v.imp==='object'?JSON.stringify(v.imp):v.imp):''];})));
  add('Sobrantes',['TomaID','#','Descripcion','Cantidad','Sede','Piso','Ambiente','AmbienteID','Cuadrante','Ubicacion','Conservacion','Operatividad','Marca','Modelo','Serie','Observacion','Usuario','Fecha','BienesAlta'],T.flatMap(([tid,t])=>(t.sobrantes||[]).map((v,i)=>[tid,i+1,v.d||'',Number(v.cant)||1,v.sede||'',txt(v.piso),v.ambiente||'',v.amb||'',v.cuad||'',v.ub||'',v.c||'',v.o||'',v.marca||'',v.modelo||'',v.serie||'',v.nota||'',nombre(v.u),fechaNormalizada(v.t),list(v.regIds|| (v.reg?[v.reg]:[]))])));
- add('Mantenimientos',['MantenimientoID','BienID','Tipo','Estado','FechaProgramada','Inicio','FechaReal','Descripcion','Tecnico','PeriodicidadMeses','Costo','Resultado','FueraDeServicio','Usuario','Creado','Actualizado','EspacioID','Objetivo','EquipoID','FallaID','InicioProgramado','TerminoProgramado','InicioReal','TerminoReal','UbicacionTrabajo','Urgente','MotivoPreventivo','FechaInstalacion','SustentoTipo','SustentoRef','AreaID','Cotizacion','PrecioPrevistoSinIGV'],entries(D.mantenimientos).map(([id,v])=>[id,v.bienId||'',v.tipo||'',v.estado||'',fechaNormalizada(v.fechaProg),fechaNormalizada(v.inicio),fechaNormalizada(v.fechaReal),v.descripcion||'',v.tecnico||'',num(v.per),cash(v.costo),v.resultado||'',v.fuera?'Sí':'No',nombre(v.u),fechaNormalizada(v.creado),fechaNormalizada(v.act||v._m),v.espacioId||'',v.espacioId?espacioExportado(v.espacioId):bienLabel(v.equipoId?D.equipos?.[v.equipoId]:D.bienes?.[v.bienId]),v.equipoId||'',v.fallaId||'',v.inicioProgramado||'',v.terminoProgramado||'',v.inicioReal||'',v.terminoReal||'',v.ubicacionTrabajo||'',v.urgente?'Sí':'',v.motivoPreventivo||'',fechaNormalizada(v.fechaInstalacion),v.sustentoTipo||'',v.sustentoRef||'',v.areaId||'',v.cotizacion||'',num(v.precioPrevisto)]));
+ add('Mantenimientos',['MantenimientoID','BienID','Tipo','Estado','FechaProgramada','Inicio','FechaReal','Descripcion','Tecnico','PeriodicidadMeses','Costo','Resultado','FueraDeServicio','Usuario','Creado','Actualizado','EspacioID','Objetivo','EquipoID','FallaID','InicioProgramado','TerminoProgramado','InicioReal','TerminoReal','UbicacionTrabajo','Urgente','MotivoPreventivo','FechaInstalacion','SustentoTipo','SustentoRef','AreaID','Cotizacion','PrecioPrevistoSinIGV'],entries(D.mantenimientos).map(([id,v])=>[id,v.bienId||'',v.tipo||'',v.estado||'',fechaNormalizada(v.fechaProg),fechaNormalizada(v.inicio),fechaNormalizada(v.fechaReal),[v.descripcion,otNotaPrecio(v,D)].filter(Boolean).join(' · '),v.tecnico||'',num(v.per),cash(v.costo),v.resultado||'',v.fuera?'Sí':'No',nombre(v.u),fechaNormalizada(v.creado),fechaNormalizada(v.act||v._m),v.espacioId||'',v.espacioId?espacioExportado(v.espacioId):bienLabel(v.equipoId?D.equipos?.[v.equipoId]:D.bienes?.[v.bienId]),v.equipoId||'',v.fallaId||'',v.inicioProgramado||'',v.terminoProgramado||'',v.inicioReal||'',v.terminoReal||'',v.ubicacionTrabajo||'',v.urgente?'Sí':'',v.motivoPreventivo||'',fechaNormalizada(v.fechaInstalacion),v.sustentoTipo||'',v.sustentoRef||'',v.areaId||'',v.cotizacion||'',num(v.precioPrevisto)]));
  add('Sistemas',['SistemaID','Tipo','Sede','Nombre','Proveedor','ResponsableTecnico','Notas','Justificacion','Usuario','Creado','Actualizado'],entries(D.sistemas).map(([id,v])=>[id,v.tipo||'',v.sede||'',sisNombre({id,...v}),v.proveedor||'',v.resp||'',v.notas||'',v.justif||'',nombre(v.u),fechaNormalizada(v.creado),fechaNormalizada(v.act||v._m)]));
  add('Equipos',['EquipoID','SistemaID','BienID','Codigo','Tipo','Nombre','Cantidad','Zona','Piso','Ambiente','Marca','Modelo','Serie','Capacidad','Componentes','Conservacion','Operatividad','Notas','Creado','Actualizado'],entries(D.equipos).map(([id,v])=>[id,v.sistemaId||'',v.bienId||'',v.codigo||'',v.tipoEq||'',v.nombre||'',num(v.cantidad??1),v.zona||'',txt(v.piso),v.ambiente||'',v.marca||'',v.modelo||'',v.serie||'',v.capacidad||'',list(v.componentes),v.condicion||'',v.oper||'',v.notas||'',fechaNormalizada(v.creado),fechaNormalizada(v.act||v._m)]));
  add('Planos',['PlanoID','Nombre','Piso','Zona','RelacionAspecto','Marco','Orden'],entries(D.planos).map(([id,v])=>[id,v.nombre||'',txt(v.piso),v.zona||'',num(v.ar),v.marco||'',num(v.orden)]));
@@ -5459,7 +5512,7 @@ function b2Org(b){
  if(!b?.respaldoId||b.codCont)return b;
  const r=S.data.bienes?.[b.respaldoId];
  if(!r)return b;
- const o={...r,id:b.id,codigo:b.codigo||b.codigoEq,idEtq:b.idEtq,nombre:b.nombre,inv:b.inv,etapa:b.etapa};
+ const o={...r,id:b.id,codigo:b.codigo||b.codigoEq,idEtq:b.idEtq,nombre:b.nombre,inv:b.inv,ultimoInventario:b.ultimoInventario,hist:b.hist,etapa:b.etapa};
  for(const k of ['areaId','espacioId'])if(b[k])o[k]=b[k];
  if(b.custodioId||peLimpiar(b.responsable)){
   o.custodioId=b.custodioId||null;
@@ -6624,7 +6677,7 @@ Object.assign(ACT,{
  v2Plan(id){ppFicha(id);},
  fAgregar(){exigirEscritura();const q=norm($('#f-buscar').value),x=objetivos().find(x=>norm(x.codigo)===q||x.codCont&&norm(x.codCont)===q);const err=$('#ferr');let motivo='';if(!x||x.etapa==='baja')motivo='Elige un bien o equipo disponible del buscador.';else if(S.fDraft.includes(x.id))motivo='No se permiten bienes duplicados.';else if(S.fDraft.length>=50)motivo='Elige entre 1 y 50 bienes o equipos.';if(motivo){err.textContent=motivo;err.hidden=false;return;}err.hidden=true;S.fDraft.push(x.id);$('#f-buscar').value='';fallaSeleccionPintar();},
  fQuitar(i){exigirEscritura();S.fDraft.splice(Number(i),1);fallaSeleccionPintar();},
- fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:codigoVisible(id,'mantenimientos'),note:`${correoBoton('ot',id)}<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}${tareasDetalle(m,id)}${usoDetalleOT(m,id)}${garantiaDetalle('ot',m,id)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${m.estado==='completado'?'Completado el '+otMomento(m.terminoReal,m.fechaReal):esc(MEST[m.estado]?.l||m.estado)}</p><p>Fecha programada · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${otPreventivaManual(m)&&S.admin&&!S.readonly&&puNivel('compras')===3?`<button class="btn sm" data-act="ocNueva" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(codigoVisible(f.id,'fallas'))}</button></p>`).join('')}${m.costo!=null?`<p>${otRotuloCosto(S.data.visitas?.[m.visitaId])} · ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
+ fVerOT(id){const m=S.data.mantenimientos[id],f=S.data.fallas[m?.fallaId];if(!m||m._del)return toast('La OT no está disponible.');openForm({title:codigoVisible(id,'mantenimientos'),note:`${correoBoton('ot',id)}<p>${esc(otNombre(m))} ${m.urgente?chip('Urgente','c-bad'):''}</p>${!m.tecnico&&!m.proveedorId&&!m.personaId?'<p class="banner warn">La orden no tiene ejecutor. Puedes asignarlo después.</p>':''}${otTiemposHtml(m)}<p>${esc(otNotaPrecio(m))}</p>${tareasDetalle(m,id)}${usoDetalleOT(m,id)}${garantiaDetalle('ot',m,id)}${f?otIncidenciaHtml(f)+n2Boton('fSeguimiento',m.fallaId,'Ver incidencia','Abre el expediente de origen.','link'):''}${ordenAbierta(m)&&!S.readonly?n2Boton('viEditarOT',id,'Cambiar fechas…','Edita la orden de trabajo.','sm'):''}<p>${esc(m.descripcion)}</p><p>${m.estado==='completado'?'Completado el '+otMomento(m.terminoReal,m.fechaReal):esc(MEST[m.estado]?.l||m.estado)}</p><p>Fecha programada · ${fmtD(m.fechaProg)}</p><p>${esc(m.tecnico||'Sin ejecutor')}</p><p>${esc(m.trabajo||m.resultado||'')}</p>${m.motivoPreventivo==='reemplazo'?'<p>Reemplazo por tiempo de servicio · Instalación: '+(m.fechaInstalacion?fmtD(m.fechaInstalacion):'Sin dato')+' · '+esc(({fabricante:'Fabricante',informe:'Informe técnico',politica:'Política de la SBP'})[m.sustentoTipo]||'Sin dato')+' '+esc(m.sustentoRef||'')+'</p>':''}${m.cotizacion||m.areaId?`<p>${esc([arNombre(m.areaId),m.cotizacion,m.precioPrevisto==null?'':money(m.precioPrevisto)+' sin IGV'].filter(Boolean).join(' · '))}</p>`:''}${f&&f.estado==='aceptada'&&n2Etapa(f)==='en_atencion'&&!n2PendienteAutorizacion(f)&&S.admin&&!S.readonly?`<button class="btn sm" data-act="fCrearOS" data-id="${esc(m.fallaId)}" data-ot="${esc(id)}">Crear OS</button>`:''}${otPreventivaManual(m)&&S.admin&&!S.readonly&&puNivel('compras')===3?`<button class="btn sm" data-act="ocNueva" data-ot="${esc(id)}">Crear OS</button>`:''}${fallas().filter(f=>f.origen?.tipo==='ot'&&f.origen.id===id).map(f=>`<p><button class="btn link" data-act="fSeguimiento" data-id="${esc(f.id)}">Hallazgo: ${esc(codigoVisible(f.id,'fallas'))}</button></p>`).join('')}${m.costo!=null?`<p>${otRotuloCosto(S.data.visitas?.[m.visitaId])} · ${money(m.costo)}${ecoOrdenes().some(o=>ecoOSCubre(o)&&ecoOSVincula(o,{...m,id},S.data.visitas||{}))?' · Cubierto por OS':''}</p>`:''}${!S.readonly&&m.tipo==='Preventivo'&&m.visitaId?`<button type="button" class="btn" data-act="n5Hallazgo" data-id="${esc(id)}">Registrar hallazgo</button>`:''}${!S.readonly&&ordenAbierta(m)?`<div class="row">${m.estado==='programado'?`<button class="btn" data-act="mIniciar" data-id="${esc(id)}">Iniciar</button>`:''}<button class="btn" data-act="mCompletar" data-id="${esc(id)}">Completar</button><button class="btn" data-act="mCancelar" data-id="${esc(id)}">Anular orden</button></div>`:''}`,fields:[],ok:'Cerrar',submit:async()=>{}});formCtx.lectura=true;},
 });
 for(const n of ['prNuevo','prEditar','prDesactivar','ppNuevo','ppEditar','ppGenerar','ppProponerVisita','ppProgramar','ppPreparar','ppMoverVisitas','viAnular','fAceptar','fDescartar','fCrearOS','fNuevaOT'])ADMIN_ACT.add(n);
 RO_OK.push('v2Plan','fFiltro','fFiltroIr','fSeguimiento','fVerOT');
@@ -6946,11 +6999,16 @@ function ocAutorizacionHtml(o){
  const a=o.autorizadaPor,d=o.documentoAutorizacion;
  return `${!a||!d?'<p class="banner warn">'+OC_SIN_AUTORIZACION+'</p>':''}${a?'<p>Autorizada por <b>'+esc(a)+'</b></p>':''}${d?'<p>Documento de la autorización <b>'+esc(d)+'</b></p>':''}`;
 }
-function ocAprobarForm(id){exigirAdmin();const esperada=structuredClone(S.data.ordenesCompra?.[id]||null);if(!esperada||esperada.estado!=='borrador')return toast('Solo se puede aprobar un borrador.');const contratoProveedor=esperada.contratoId||S.data.fallas?.[esperada.fallaId]?.evaluacion?.contratoId||S.data.visitas?.[esperada.visitaId]?.contratoId;
+function ocAprobarForm(id,periodoVisto){exigirAdmin();const esperada=structuredClone(S.data.ordenesCompra?.[id]||null);if(!esperada||esperada.estado!=='borrador')return toast('Solo se puede aprobar un borrador.');const contratoProveedor=esperada.contratoId||S.data.fallas?.[esperada.fallaId]?.evaluacion?.contratoId||S.data.visitas?.[esperada.visitaId]?.contratoId;
  const vinculadas=ecoIncidenciasOS(esperada),pideAutorizacion=ocPideAutorizacion(esperada,vinculadas);
  const periodo=esperada.periodoId?cePeriodos(esperada.contratoId)+'/'+esperada.periodoId:null;
+ if(periodo&&!periodoVisto)return leerCR(periodo).then(p=>{
+  if(!p)return toast('No se encontró el período.');
+  if(jsonEstable(S.data.ordenesCompra[id])===jsonEstable(esperada))return ocAprobarForm(id,p);
+  toast('La orden cambió. Vuelve a abrirla.');
+ });
  const contratoPeriodo=periodo?ceContrato(esperada.contratoId):null;
- openForm({title:'Aprobar orden',note:`${esc(esperada.clase)} · ${fmtD(esperada.fecha)} · ${money(esperada.total)}. Al aprobar se asigna el número y el contenido queda cerrado.${vinculadas.map(fid=>ecoAvisoGasto(fid,S.data.fallas[fid],{...esperada,id})).join('')}${pideAutorizacion?'<p class="banner warn" data-oc-sin-autorizacion>'+OC_SIN_AUTORIZACION+'. Puedes continuar.</p>':''}`,fields:pideAutorizacion?[
+ openForm({title:'Aprobar orden',note:`${periodo?cePendientesHtml(periodoVisto):''}${esc(esperada.clase)} · ${fmtD(esperada.fecha)} · ${money(esperada.total)}. Al aprobar se asigna el número y el contenido queda cerrado.${vinculadas.map(fid=>ecoAvisoGasto(fid,S.data.fallas[fid],{...esperada,id})).join('')}${pideAutorizacion?'<p class="banner warn" data-oc-sin-autorizacion>'+OC_SIN_AUTORIZACION+'. Puedes continuar.</p>':''}`,fields:pideAutorizacion?[
   {k:'autorizadaPor',l:'Autorizada por',v:esperada.autorizadaPor||''},
   {k:'documentoAutorizacion',l:'Documento de la autorización',v:esperada.documentoAutorizacion||''}
  ]:[],ok:'Aprobar',submit:async(v={})=>{
@@ -6977,6 +7035,7 @@ function ocAprobarForm(id){exigirAdmin();const esperada=structuredClone(S.data.o
   if(periodo){
    const p=docs.at(-1),impedimento=ceImpedimentoPeriodo(docs.at(-2),p);
    if(impedimento)throw Error(impedimento);
+   if(jsonEstable([p.entregables,ceUltima(p)])!==jsonEstable([periodoVisto.entregables,ceUltima(periodoVisto)]))throw Error('Los entregables cambiaron. Vuelve a revisar el período.');
    if(p.osId!==id||ceUltima(p)?.resultado!=='conforme')throw Error('Registra la conformidad del período antes de aprobar la OS.');
   }
   if(jsonEstable(ocContenido(o))!==jsonEstable(ocContenido(esperada)))throw new Error('El borrador cambió. Revísalo antes de aprobar.');const d=ocValidar(o,ocRefs(o,docs)),porRuta=Object.fromEntries(caminos.map((p,i)=>[p,docs[i]]));
@@ -7207,9 +7266,9 @@ Object.assign(ACT,{
   exigirAdmin();
   const m=S.data.mantenimientos[id];
   if(!otPreventivaManual(m))throw Error('Elige una OT preventiva manual disponible.');
-  return ocForm(null,{clase:'OS',areaId:m.areaId,mantenimientoId:id,proveedorId:m.proveedorId,
+  return ocForm(null,{clase:'OS',areaId:m.areaId,mantenimientoId:id,proveedorId:m.proveedorId,cotizacion:m.cotizacion||'',
    items:[{descripcion:m.descripcion,cantidad:1,unidad:'',precioUnit:0,bienId:m.bienId||null}]});
- },ocEditar(id){return ocForm(id);},ocAprobar(id){ocAprobarForm(id);},ocConformidad(id){return n5VisitasOS(id).length?n5ConformidadForm(id):ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
+ },ocEditar(id){return ocForm(id);},ocAprobar(id){return ocAprobarForm(id);},ocConformidad(id){return n5VisitasOS(id).length?n5ConformidadForm(id):ocConformidadForm(id);},ocAnular(id){ocAnularForm(id);},ocImprimir(id){ocImprimir(id);},
  ocVer(id){const o=S.data.ordenesCompra?.[id];if(!o)return toast('La orden ya no existe.');openForm({title:o.numero||'Borrador de '+o.clase,fields:[],note:correoBoton('ordenCompra',id)+ceOrdenAcciones({...o,id})+ocAutorizacionHtml(o)+comprobantesHtml(o,id)+garantiaDetalle('os',o,id)+ocDocumentoHtml(o)+n5PendientesOSHtml(o),wide:true,ok:'Cerrar',submit:async()=>{}});},
  ocAgregarItem(){exigirEscritura();ocItemsPintar([...ocItemsLeer(),{descripcion:'',cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]);},
  ocQuitarItem(_,el){exigirEscritura();const L=ocItemsLeer();L.splice(Number(el.dataset.i),1);ocItemsPintar(L);}
@@ -7252,6 +7311,11 @@ function objetivos(){
 }
 function objetivoFoto(x){return {clase:x.clase||'bien',id:x.id,codigo:x.codigo||'',codCont:x.codCont||'',nombre:x.nombre||'',bienId:x.clase==='equipo'?x.bienId||null:x.id,ubicacion:x.clase==='equipo'?ubicEq(x):ubic(x)};}
 function objetivoFotoOT(m){if(m?.espacioId)return {clase:'espacio',id:m.espacioId,codigo:'',nombre:espacioNombre(m.espacioId),bienId:null,ubicacion:espacioNombre(m.espacioId)};const id=m?.equipoId||m?.bienId,real=eqIdReal(id),equipo=eqGet(id),x=equipo||S.data.bienes?.[real];return objetivoFoto({...x,id:equipo?.id||real,clase:equipo?'equipo':'bien'});}
+function otNotaPrecio(m,D=S.data){
+ const primera=m.fallaId&&D.mantenimientos?.[D.fallas?.[m.fallaId]?.mantenimientoIds?.[0]];
+ return m.precioPrevisto==null&&primera?.precioPrevisto!=null&&primera.creado===m.creado?
+  'Precio del trabajo completo registrado en la primera OT.':'';
+}
 function otNombre(m){const f=S.data.fallas?.[m?.fallaId];if(f?.elementoTexto)return '[No registrado] '+f.elementoTexto+' · '+espacioNombre(m.espacioId||f.ubicacionEspacioId);const t=objetivoFotoOT(m);return [t.codigo,t.nombre].filter(Boolean).join(' · ')||m?.id||'Sin referencia';}
 function alcanceNormal(p){const a=p?.alcance||{};return {modo:a.modo||'tipo',sistemaId:a.sistemaId||null,tiposEquipo:a.tiposEquipo||[],incluir:a.incluir||[],excluir:a.excluir||[]};}
 function alcanceObjetivos(p){if(!p)return [];const a=alcanceNormal(p),O=objetivos(),M=new Map(),tipos=a.modo==='tipo'?tbPorAgrupador():null;
@@ -8053,15 +8117,17 @@ function tareasLeer(raiz,id){
  return [...(raiz.querySelector(`[data-tareas-ot="${CSS.escape(id)}"]`)?.querySelectorAll('fieldset')||[])].map(fila=>
   Object.fromEntries([...fila.querySelectorAll('[data-tarea]')].map(el=>[el.dataset.tarea,el.value])));
 }
+// La clave de incidencia conserva la fila del checklist aun si se edita el relato.
+const marcaTarea=(id,i)=>'-T'+(i+1)+'-'+encodeURIComponent(id).replaceAll('-','%2D');
 function tareasHallazgos(id,i){
  const m=S.data.mantenimientos[id],tarea=String(m?.checklist?.[i]?.t||'').slice(0,120);
- const prefijo=id+' · Tarea';
- const incidencias=fallas().filter(f=>f.origen?.id===id||f.texto?.startsWith(prefijo+' ')||f.texto?.startsWith(prefijo+':'));
+ const prefijo=id+' · Tarea',marca=marcaTarea(id,i);
+ const incidencias=fallas().filter(f=>f.id.endsWith(marca)||f.origen?.id===id||f.texto?.startsWith(prefijo+' ')||f.texto?.startsWith(prefijo+':'));
  const antiguo=prefijo+': '+tarea+'\n';
  const unica=(m?.checklist||[]).filter(t=>String(t.t).slice(0,120)===tarea).length===1;
  return {
-  exactas:incidencias.filter(f=>f.texto?.startsWith(prefijo+' '+(i+1)+': ')||unica&&f.texto?.startsWith(antiguo)),
-  dudosas:incidencias.filter(f=>!f.texto?.startsWith(prefijo+' ')&&
+  exactas:incidencias.filter(f=>f.id.endsWith(marca)||f.texto?.startsWith(prefijo+' '+(i+1)+': ')||unica&&f.texto?.startsWith(antiguo)),
+  dudosas:incidencias.filter(f=>!/-T[0-9]+-/.test(f.id)&&!f.texto?.startsWith(prefijo+' ')&&
    !(f.texto?.startsWith(prefijo+': ')&&unica&&!f.texto.startsWith(antiguo)))
  };
 }
@@ -8100,8 +8166,8 @@ ACT.otHallazgoTarea=(id,el)=>{
  const esHallazgo=m.tipo==='Preventivo'&&S.data.visitas?.[m.visitaId]?.ots?.includes(id);
  const registrar=()=>ACT.fReportar(m.equipoId||m.bienId,{
   ...(m.espacioId?{espacioId:m.espacioId}:{}),...(esHallazgo?{origen:{tipo:'ot',id,visitaId:m.visitaId}}:{}),
-  ubicacionEspacioId:m.espacioId||n5BienOT(m)?.espacioId,ubicacionTexto:n5BienOT(m)?.ubicacion,
-  otTareaId:id,texto:`${id} · Tarea ${i+1}: ${String(t.t).slice(0,120)}
+  ubicacionEspacioId:m.espacioId||n5BienOT(m)?.espacioId,ubicacionTexto:otUbicacionDia(m),
+  otTareaId:id,indice:i,texto:`${objetivoFotoOT(m).nombre||'Equipo'} · Tarea ${i+1}: ${String(t.t).slice(0,120)}
 Nota: ${t.nota}`.slice(0,500)
  });
  if(!dudosas.length)return registrar();
@@ -8181,7 +8247,8 @@ function viCompletarForm(id){
    <small class="help">${esc(c.help)}</small></label>`).join('')}</details>`;
  };
  const extra=$('#mextra'),campo=(k,t,m)=>`<input class="inp" type="${t}" data-vi-campo="${k}" aria-label="${esc(({fechaInicioReal:'Fecha de inicio real',horaInicioReal:'Hora de inicio real',fechaReal:'Fecha de término real',horaFinReal:'Hora de término real'})[k]+' · '+otNombre(m))}" ${t==='date'?'max="'+today()+'"':''} required>`;
- extra.innerHTML=`<div class="row between"><h3>Atención por equipo o bien</h3><button type="button" class="btn sm" data-vi-repetir>Poner la misma fecha a todos…</button></div>
+ extra.innerHTML=`<div class="row between"><h3>Atención por equipo o bien</h3><button type="button" class="btn sm" data-vi-repetir>Poner la misma fecha a todos…</button><button type="button" class="btn sm" data-vi-horas>Poner las mismas horas…</button></div>
+ <div class="row" data-vi-horas-comunes hidden><label>Inicio <input type="time" class="inp" data-hora="horaInicioReal"></label><label>Término <input type="time" class="inp" data-hora="horaFinReal"></label><button type="button" class="btn sm" data-vi-aplicar-horas>Completar horas vacías</button></div>
  <div class="row" data-vi-fecha-comun hidden><label>Fecha de Lima <input class="inp" type="date" data-vi-dia max="${today()}"></label><button class="btn sm" type="button" data-vi-aplicar>Aplicar fecha</button></div>
  <label class="sr-only" for="vi-buscar">Buscar OT de visita</label><input class="inp" id="vi-buscar" placeholder="Buscar por código o descripción">
  <div class="tbl-wrap"><table><thead><tr><th>Equipo o bien y ubicación</th><th>Programado</th><th>Inicio real *</th><th>Término real *</th><th>Duración</th><th>Resultado</th></tr></thead>
@@ -8197,6 +8264,18 @@ function viCompletarForm(id){
   </td></tr>`).join('')}</tbody></table></div>
   <p class="small muted">El término real no puede ser anterior al inicio ni quedar en el futuro.</p>`;
  tareasMontar(extra,abiertas);
+ const horas=extra.querySelector('[data-vi-horas-comunes]');
+ extra.querySelector('[data-vi-horas]').onclick=()=>{horas.hidden=!horas.hidden;};
+ horas.querySelector('button').onclick=()=>{
+  for(const campo of horas.querySelectorAll('[data-hora]')){
+   if(!campo.value)continue;
+   for(const el of extra.querySelectorAll('[data-vi-campo="'+campo.dataset.hora+'"]:enabled')){
+    if(el.value||viFilaDatos(el.closest('tr')).modo==='no')continue;
+    el.value=campo.value;el.dispatchEvent(new Event('change',{bubbles:true}));
+   }
+  }
+  horas.hidden=true;
+ };
  const comun=extra.querySelector('[data-vi-fecha-comun]');
  extra.querySelector('[data-vi-repetir]').addEventListener('click',()=>{
   comun.hidden=!comun.hidden;
@@ -8919,7 +8998,10 @@ async function fallaAceptarGuardar(fid,v,esperada){return n2Operacion('emitir OT
   fallaPermiteIntervencion(a,'emision');n2ObjetivosValidos(a,docs);if(n2OTIds(fid,a).length||docs['mantenimientos/OT-'+fid]||ids.some(x=>docs['mantenimientos/'+x]))throw new Error('Ya existe una OT de esta incidencia.');if((a.osIds||[]).length)throw new Error('La incidencia ya tiene una OS.');
   if(espacio&&!n2Activo(docs['espacios/'+espacio]))throw new Error('El espacio dejó de estar activo.');const ejecutor=n2EjecutorOT(v,docs,a.evaluacion);
   if(v.areaId)n3AreaValida(v.areaId,docs);const datosCotizacion=otCotizacionDatos(v,a,docs[otCotizacionRuta(fid,a)]);
-  const writes=ids.map((id,i)=>{const ref=espacio?{bienId:null,equipoId:null}:referenciaOT(objetivos[i]);return ['mantenimientos/'+id,{...ref,...(espacio?{espacioId:espacio}:{}),tipo:'Correctivo',...programacion,...datosCotizacion,descripcion:(a.elementoTexto?'[No registrado] '+a.elementoTexto+' · ':'')+descripcion,...ejecutor,estado:'programado',fallaId:fid,creado:nowIso(),u:S.me}];});
+  const creado=nowIso();
+  const writes=ids.map((id,i)=>{const ref=espacio?{bienId:null,equipoId:null}:referenciaOT(objetivos[i]);const referencia={...datosCotizacion};
+   if(i>0)delete referencia.precioPrevisto;
+   return ['mantenimientos/'+id,{...ref,...(espacio?{espacioId:espacio}:{}),tipo:'Correctivo',...programacion,...referencia,descripcion:(a.elementoTexto?'[No registrado] '+a.elementoTexto+' · ':'')+descripcion,...ejecutor,estado:'programado',fallaId:fid,creado,u:S.me}];});
   return {datos:{estado:'aceptada',etapa:'en_atencion',mantenimientoIds:ids,mantenimientoId:ids[0],uResp:S.me,tResp:nowIso()},writes:cuLoteOT(writes,excepciones(),ids[0]),atributos:{refId:ids},value:{mantenimientoIds:ids}};
  }});
  });}
@@ -8993,9 +9075,11 @@ function n2PreparadaHtml(f){const p=f.intervencionPreparada;if(!p)return '<p>Sin
  return `<section data-n2-preparada="${pendiente?'pendiente':emitida?'emitida':coherente?'lista':'anterior'}" class="banner ${pendiente?'warn':''}" style="${pendiente?'background:var(--warn-soft,#fff3d6);border-color:var(--warn,#ad6b00)':'background:#f3f4f6;border-color:#d1d5db;color:#333'}"><b>${pendiente?'⚠ Intervención preparada · no emitible: requiere autorización':emitida?'○ Intervención emitida · preparación conservada':coherente?'○ Intervención preparada · lista para emitir':'○ Preparación anterior · revisa el trabajo y vuelve a prepararlo'}</b>${pendiente?'<p>Registra la autorización de Administración para el ciclo vigente.</p>':''}<p>${esc(p.descripcion)}</p><p>Fecha programada: ${fmtD(p.fechaProg)} · Costo previsto: ${money(p.costoEstimado||0)}</p><p>Preparada: ${n2Fecha(p.t)} · ${esc(who(p.u))}</p></section>`;}
 function n2Dato(t,v){return `<div><dt class="muted small">${t}</dt><dd style="margin:4px 0 12px;overflow-wrap:anywhere">${v||'Sin registro'}</dd></div>`;}
 function n2EvaluacionHtml(f){const e=f.evaluacion;if(!e)return '<p>Sin evaluación registrada.</p>';return `<dl class="grid2">${n2Dato('Diagnóstico',esc(e.diagnostico))}${n2Dato('¿Procede?',e.procede?'Sí':'No')}${n2Dato('Ejecutor',e.ejecutor==='proveedor'?'Proveedor':'Interno')}${n2Dato('Proveedor',esc(S.data.proveedores?.[e.proveedorId]?.nombre||e.proveedorId||'No citado'))}${n2Dato('Cobertura',esc({contrato:'Contrato',fuera_contrato:'Fuera de contrato',sin_contrato:'Sin contrato'}[e.cobertura]||e.cobertura))}${n2Dato('Contrato',esc(S.data.contratos?.[e.contratoId]?.referencia||e.contratoId||'No citado'))}${n2Dato('Garantía',e.garantia==='vigente'?'Vigente':'No aplica')}${n2Dato('Nota de garantía',esc(e.notaGarantia||''))}${n2Dato('¿Requiere autorización?',e.autorizacionRequerida?'Sí · '+esc((e.motivos||[]).join(', ')):'No')}${n2Dato('Fecha de evaluación',n2Fecha(e.t)+' · '+esc(who(e.u)))}</dl>`;}
-const N2_TITULOS_CAMPO={areaSolicitanteId:'Área solicitante',ciclo:'Ciclo',otDesdeCiclo:'OT al inicio del ciclo',autorizacion:'Autorización',urgencia:'Urgencia',verificacion:'Verificación',conformidad:'Conformidad',cierre:'Cierre',personaId:'Otorgada por',areaId:'Área',evidenciaId:'Respaldo registrado',resultado:'Resultado',observacion:'Observación',evaluacionT:'Evaluación autorizada',regularizacion:'Regularización',documento:'Documento',nivel:'Nivel',decision:'Decisión',plazo:'Plazo de solución',primeraRespuesta:'Primera respuesta',medidasInmediatas:'Medidas inmediatas',nEvidencias:'Número de evidencias',evaluacion:'Evaluación',prioridad:'Prioridad',responsableId:'Responsable',costoEstimado:'Costo estimado',areaGastoId:'Área de gasto',respuestaHasta:'Objetivo de primera respuesta',intervencionPreparada:'Intervención preparada',estado:'Estado',etapa:'Etapa',mantenimientoIds:'Órdenes de trabajo',mantenimientoId:'OT principal',osIds:'Órdenes de servicio',uResp:'Usuario de respuesta',tResp:'Fecha anterior de respuesta',motivo:'Motivo',duplicadaDe:'Duplicada de',ubicacionEspacioId:'Espacio de ubicación',ubicacionTexto:'Ubicación descriptiva',texto:'Texto',diagnostico:'Diagnóstico',procede:'Procede',ejecutor:'Ejecutor',proveedorId:'Proveedor',cobertura:'Cobertura',contratoId:'Contrato',garantia:'Garantía',notaGarantia:'Nota de garantía',autorizacionRequerida:'Requiere autorización',motivos:'Motivos',u:'Autor',t:'Fecha',anulada:'Anulada',motivoAnulacion:'Motivo de anulación',nCotizaciones:'Cotizaciones registradas (con versiones)',nComunicaciones:'Comunicaciones registradas',requisitos:'Requisitos de cotización',seleccion:'Proveedor seleccionado',cotizacionId:'Cotización',validaHasta:'Válida hasta',espera:'En espera',revisar:'Revisar el',desde:'Desde'};
+const N2_TITULOS_CAMPO={otIds:'Órdenes de trabajo',areaSolicitanteId:'Área solicitante',ciclo:'Ciclo',otDesdeCiclo:'OT al inicio del ciclo',autorizacion:'Autorización',urgencia:'Urgencia',verificacion:'Verificación',conformidad:'Conformidad',cierre:'Cierre',personaId:'Otorgada por',areaId:'Área',evidenciaId:'Respaldo registrado',resultado:'Resultado',observacion:'Observación',evaluacionT:'Evaluación autorizada',regularizacion:'Regularización',documento:'Documento',nivel:'Nivel',decision:'Decisión',plazo:'Plazo de solución',primeraRespuesta:'Primera respuesta',medidasInmediatas:'Medidas inmediatas',nEvidencias:'Número de evidencias',evaluacion:'Evaluación',prioridad:'Prioridad',responsableId:'Responsable',costoEstimado:'Costo estimado',areaGastoId:'Área de gasto',respuestaHasta:'Objetivo de primera respuesta',intervencionPreparada:'Intervención preparada',estado:'Estado',etapa:'Etapa',mantenimientoIds:'Órdenes de trabajo',mantenimientoId:'OT principal',osIds:'Órdenes de servicio',uResp:'Usuario de respuesta',tResp:'Fecha anterior de respuesta',motivo:'Motivo',duplicadaDe:'Duplicada de',ubicacionEspacioId:'Espacio de ubicación',ubicacionTexto:'Ubicación descriptiva',texto:'Texto',diagnostico:'Diagnóstico',procede:'Procede',ejecutor:'Ejecutor',proveedorId:'Proveedor',cobertura:'Cobertura',contratoId:'Contrato',garantia:'Garantía',notaGarantia:'Nota de garantía',autorizacionRequerida:'Requiere autorización',motivos:'Motivos',u:'Autor',t:'Fecha',anulada:'Anulada',motivoAnulacion:'Motivo de anulación',nCotizaciones:'Cotizaciones registradas (con versiones)',nComunicaciones:'Comunicaciones registradas',requisitos:'Requisitos de cotización',seleccion:'Proveedor seleccionado',cotizacionId:'Cotización',validaHasta:'Válida hasta',espera:'En espera',revisar:'Revisar el',desde:'Desde'};
 let N2_HIST_FID=null;
-function n2Valor(v,k){if(v==null)return 'Sin registro';if(N2_HIST_FID&&typeof v==='string'&&(k==='cotizacionId'||(!k&&/^CV-\d+$/.test(v)))){const c=S.data[`fallas/${N2_HIST_FID}/cotizaciones`]?.[v];if(c)return esc(`COT-${c.cot} v${c.version}`);}if(['u','uResp','uAnul'].includes(k))return esc((k==='u'?'Registrada por: ':'')+who(v));if(k==='personaId')return esc(S.data.personas?.[v]?.nombre||v);if(k==='areaId'||k==='areaSolicitanteId')return esc(S.data.areas?.[v]?.nombre||v);if(['t','tResp','tAnul'].includes(k))return n2Fecha(v);if(typeof v==='boolean')return v?'Sí':'No';if(Array.isArray(v))return v.map(x=>n2Valor(x)).join(' · ');if(typeof v==='object')return Object.entries(v).map(([c,x])=>`${esc(N2_TITULOS_CAMPO[c]||c)}: ${n2Valor(x,c)}`).join('<br>');return esc(textoCodigosVisibles(ui3Etiqueta(v)));}
+function n2Valor(v,k){if(v==null)return 'Sin registro';if(N2_HIST_FID&&typeof v==='string'&&(k==='cotizacionId'||(!k&&/^CV-\d+$/.test(v)))){const c=S.data[`fallas/${N2_HIST_FID}/cotizaciones`]?.[v];if(c)return esc(`COT-${c.cot} v${c.version}`);}if(['u','uResp','uAnul'].includes(k))return esc((k==='u'?'Registrada por: ':'')+who(v));if(v==='no_resuelto')return 'No resuelto';
+ if(k==='proveedorId'||typeof v==='string'&&/^PRV-\d+$/.test(v))return esc(S.data.proveedores?.[v]?.nombre||v);
+ if(k==='responsableId'||k==='personaId'||typeof v==='string'&&/^PER-\d+$/.test(v))return esc(S.data.personas?.[v]?.nombre||v);if(k==='areaId'||k==='areaSolicitanteId')return esc(S.data.areas?.[v]?.nombre||v);if(['t','tResp','tAnul'].includes(k))return n2Fecha(v);if(typeof v==='boolean')return v?'Sí':'No';if(Array.isArray(v))return v.map(x=>n2Valor(x)).join(' · ');if(typeof v==='object')return Object.entries(v).map(([c,x])=>`${esc(N2_TITULOS_CAMPO[c]||c)}: ${n2Valor(x,c)}`).join('<br>');return esc(textoCodigosVisibles(ui3Etiqueta(v)));}
 function n2HistorialHtml(f){N2_HIST_FID=f.id;const P=S.data[`fallas/${f.id}/eventos`]||{},n=f.nEventos||0;if(S.n2Cargando?.[f.id])return '<p>Actualizando historial del servidor…</p>';
  if(!n)return `<p><b>Reconstruido de datos anteriores.</b> No hay eventos de servidor para este registro.</p><ol><li>Reporte: ${n2Fecha(f.t)} · ${esc(who(f.u))}</li>${f.tResp?`<li>Respuesta anterior: ${n2Fecha(f.tResp)} · ${esc(who(f.uResp))}</li>`:''}</ol>`;
  const ids=Object.keys(P).sort((a,b)=>Number(a.slice(4))-Number(b.slice(4))),completo=ids.length===n&&ids.every((id,i)=>id==='EVT-'+(i+1));
@@ -9191,11 +9275,9 @@ Object.assign(ACT,{
  fReportar(bienId,origen){
  exigirEscritura();
  const permiteVarios=!(origen?.origen||origen?.cuRenovacionId||origen?.alGuardar||origen?.otTareaId);
- const codigoTarea=origen?.otTareaId?codigoVisible(origen.otTareaId,'mantenimientos'):'';
  const especialidades=[...incEspecialidades(),'Por definir'];
- const textoTarea=texto=>codigoTarea&&texto?.startsWith(codigoTarea+' · Tarea ')?origen.otTareaId+texto.slice(codigoTarea.length):texto;
  let seleccionMultiple=null;
- const espacioInicial=origen?.espacioId||null;n2SugerirUbicacionActual=null;S.fDraft=bienId?[bienId]:[];const registroId='FA-'+today().replaceAll('-','')+'-'+uid();let plazoManual=false,ubicacionManual=false;const inicial=origen?.origen?{ubicacionEspacioId:origen.ubicacionEspacioId||null,ubicacionTexto:origen.ubicacionTexto||null}:n2SugerirUbicacion(espacioInicial?{espacioId:espacioInicial}:{bienIds:S.fDraft});
+ const espacioInicial=origen?.espacioId||null;n2SugerirUbicacionActual=null;S.fDraft=bienId?[bienId]:[];const registroId='FA-'+today().replaceAll('-','')+'-'+uid()+(origen?.otTareaId?marcaTarea(origen.otTareaId,origen.indice):'');let plazoManual=false,ubicacionManual=false;const inicial=origen?.origen||origen?.otTareaId?{ubicacionEspacioId:origen.ubicacionEspacioId||null,ubicacionTexto:origen.ubicacionTexto||null}:n2SugerirUbicacion(espacioInicial?{espacioId:espacioInicial}:{bienIds:S.fDraft});
  openForm({title:'Registrar incidencia',alGuardarPaso:'cerrar',note:'Registra el hecho, su ubicación y sus tiempos. La evaluación y cualquier compromiso económico son pasos separados.',wide:true,fields:[
   {k:'fechaHecho',l:'Fecha en que se observó',t:'date',v:today(),req:true,help:'Hasta hoy. La fecha de registro se guarda aparte.'},
   {k:'tipoInc',l:'Tipo de incidencia',t:'select',opts:Object.entries(INC_TIPOS).map(([k,[n,d]])=>[k,n+' · '+d]),v:'averia',req:true,full:true,help:'El tipo permite agrupar incidencias para los reportes.'},
@@ -9217,7 +9299,7 @@ Object.assign(ACT,{
   exigirEscritura();const bienIds=v.modo==='bienes'?[...S.fDraft]:[],espacioId=v.modo==='espacio'?v.espacioId||null:null,elementoTexto=v.modo==='elemento'?v.elementoTexto?.trim()||null:null;
   if(v.modo==='espacio'&&!especialidades.includes(v.especialidad))return {error:'Elige una especialidad.',campo:'especialidad'};
   const esp=(v.especialidad==='auto'?incEspDeObjetivos(bienIds):v.especialidad)||'Por definir';const ref=String(v.refAdm||'').trim();if(ref.length>60)return {error:'La referencia ADM admite hasta 60 caracteres.'};
-  const f={...(origen?.origen?{origen:origen.origen}:{}),...(v.areaSolicitanteId?{areaSolicitanteId:v.areaSolicitanteId}:{}),clasif:{tipo:v.tipoInc,especialidad:esp,origen:v.origen,...(ref?{ref}:{})},clase:'incidencia',etapa:'registrada',estado:'reportada',texto:textoTarea(v.texto).trim(),fechaHecho:v.fechaHecho,prioridad:v.prioridad,plazo:v.plazo,respuestaHasta:v.respuestaHasta||null,bienIds,bienId:bienIds.length===1?bienIds[0]:null,espacioId,elementoTexto,ubicacionEspacioId:v.ubicacionEspacioId||null,ubicacionTexto:v.ubicacionTexto?.trim()||null,...(v.medidasTexto?.trim()?{medidasInmediatas:{texto:n2Texto(v.medidasTexto,1,1000,'Medidas inmediatas'),u:S.me,t:n2Sello()}}:{}),u:S.me,t:nowIso(),mantenimientoIds:[],mantenimientoId:null,osIds:[],motivo:'',uResp:null,tResp:null,nEventos:1,nEvidencias:0};
+  const f={...(origen?.origen?{origen:origen.origen}:{}),...(v.areaSolicitanteId?{areaSolicitanteId:v.areaSolicitanteId}:{}),clasif:{tipo:v.tipoInc,especialidad:esp,origen:v.origen,...(ref?{ref}:{})},clase:'incidencia',etapa:'registrada',estado:'reportada',texto:v.texto.trim(),fechaHecho:v.fechaHecho,prioridad:v.prioridad,plazo:v.plazo,respuestaHasta:v.respuestaHasta||null,bienIds,bienId:bienIds.length===1?bienIds[0]:null,espacioId,elementoTexto,ubicacionEspacioId:v.ubicacionEspacioId||null,ubicacionTexto:v.ubicacionTexto?.trim()||null,...(v.medidasTexto?.trim()?{medidasInmediatas:{texto:n2Texto(v.medidasTexto,1,1000,'Medidas inmediatas'),u:S.me,t:n2Sello()}}:{}),u:S.me,t:nowIso(),mantenimientoIds:[],mantenimientoId:null,osIds:[],motivo:'',uResp:null,tResp:null,nEventos:1,nEvidencias:0};
   if(!fechaHecho(v.fechaHecho))return {error:'Indica una fecha de observación válida hasta hoy en Lima.',campo:'fechaHecho'};
   if(f.plazo<today())return {error:'Indica un plazo válido, no anterior al registro.'};
   if(!INC_TIPOS[v.tipoInc])return {error:'Elige el tipo de incidencia.'};
@@ -9327,7 +9409,7 @@ Object.assign(ACT,{
    espacio?[{descripcion:(f.elementoTexto?'[No registrado] '+f.elementoTexto+' · ':'')+f.texto+' · '+espacioNombre(espacio),cantidad:1,unidad:'Und',precioUnit:0,bienId:null}]:
    fallaObjetivos(f).map(bid=>({descripcion:f.texto+' · '+(fallaObjetivo(bid)?bienLabel(fallaObjetivo(bid)):bid),cantidad:1,unidad:'Und',precioUnit:0,bienId:bid}));
   return ocFormContenido(null,{clase:'OS',fallaId:id,items,mantenimientoId,areaId:ot?.areaId||f.areaSolicitanteId,
-   proveedorId:c?.proveedorId||f.evaluacion?.proveedorId,cotizacion:otCotizacionNumero(c),avisoCotizacion:otCotizacionNota(f,c)});
+   proveedorId:c?.proveedorId||f.evaluacion?.proveedorId,cotizacion:ot?.cotizacion||otCotizacionNumero(c),avisoCotizacion:otCotizacionNota(f,c)});
  }
 });
 for(const k of ['fEvaluar','fPreparar','fUbicacion','fResponsable','fAnularEvidencia'])ADMIN_ACT.add(k);
@@ -9589,7 +9671,9 @@ for(const a of ['n5Verificar','n5Individual','n5Conformidad','n5Critico'])ADMIN_
 /* N3: autorización y cierre por ciclo. Solo incidencias con clase explícita. */
 function n3Siguiente(f){
  let a,t,h;const etapa=n2Etapa(f);
- if(S.admin&&f.evaluacion?.procede&&n2PendienteAutorizacion(f)&&!(etapa==='verificada'&&n3DenegadaVigente(f))&&(etapa==='evaluada'||etapa==='en_atencion'&&(n3Ciclo(f)>1||n3Urgencia(f)||n5Reevaluada(f))||etapa==='verificada'&&n3Urgencia(f))){a='fAutorizar';t=n3Urgencia(f)?'Registrar regularización':'Registrar autorización';h='Solo Administración; acredita con documento identificado del ciclo y evaluación vigentes.';}
+ if(S.admin&&f.evaluacion?.procede&&etapa==='evaluada'&&!f.seleccion?.cotizacionId&&exCotizaciones(f.id).some(g=>!exVencida(g.vigente))){
+  a='exSeleccionar';t='Elegir proveedor';h='Elige una cotización vigente.';
+ }else if(S.admin&&f.evaluacion?.procede&&n2PendienteAutorizacion(f)&&!(etapa==='verificada'&&n3DenegadaVigente(f))&&(etapa==='evaluada'||etapa==='en_atencion'&&(n3Ciclo(f)>1||n3Urgencia(f)||n5Reevaluada(f))||etapa==='verificada'&&n3Urgencia(f))){a='fAutorizar';t=n3Urgencia(f)?'Registrar regularización':'Registrar autorización';h='Solo Administración; acredita con documento identificado del ciclo y evaluación vigentes.';}
  else if(etapa==='verificada'){a='fConformidad';t='Registrar conformidad del área';h='Identifica a quien otorga, el acta o correo y a quien registra.';}
  else if(S.admin&&etapa==='cerrada'){a='fReabrir';t='Reabrir incidencia';h='Inicia otro ciclo con motivo y plazo nuevos.';}
  else if(S.admin&&n3PorVerificar(f)&&f.verificacion?.resultado==='no_resuelto'&&
@@ -11655,7 +11739,7 @@ function presentarFicha(id,b){const d=$('#drawer'),body=d.querySelector('.dr-b')
  if(puNivel('inventario')>0)paneles.Inventarios.append(contable);
  for(const e of [body.querySelector('[data-fallas-bien]'),find('Órdenes de trabajo')])if(e)paneles.Mantenimiento.append(bloqueFichaUI(e.querySelector('h3')?.textContent||'Fallas',[e]));
  const O=ecoOrdenes().filter(o=>(o.items||[]).some(i=>i.bienId===id)||mants().some(m=>m.bienId===id&&o.mantenimientoId===m.id));const orders=document.createElement('div');orders.innerHTML=O.map(o=>`<p><button class="btn link" data-act="ocVer" data-id="${esc(o.id)}">${esc(o.clase+' · '+(o.numero||'Sin número'))}</button> · ${esc(ECO_ESTADOS[o.estado]||o.estado)}</p>`).join('')||'<p class="muted">Sin órdenes vinculadas.</p>';paneles.Mantenimiento.append(bloqueFichaUI('Órdenes de compra y servicio',[orders]));
- const inv=document.createElement('div');inv.innerHTML=tomas().filter(t=>(t.esperados||[]).includes(id)||conteos(t.id)[id]).map(t=>{const c=conteos(t.id)[id];return `<p><a href="#${RUTAS.inventario}">${esc(t.nombre)}</a> · ${esc(resultadoToma(t,id,conteos(t.id)))}${c?' · '+esc(fmtDT(c.t||c.f))+' · '+esc(who(c.u)):''}</p>`;}).join('')||'<p class="muted">Sin verificaciones en tomas.</p>';paneles.Inventarios?.append(bloqueFichaUI('Verificaciones',[inv]));
+ const inv=document.createElement('div');inv.innerHTML=tomas().filter(t=>(t.esperados||[]).includes(id)||conteos(t.id)[id]).map(t=>{const c=conteos(t.id)[id],resultado=resultadoToma(t,id);return `<p><a href="#${RUTAS.inventario}">${esc(t.nombre)}</a> · ${esc(resultado)}${resultado==='Resultado sin cargar'?` <button class="btn sm" data-act="cargarResultadoToma" data-id="${esc(t.id)}">Cargar resultado</button>`:''}${c?' · '+esc(fmtDT(c.t||c.f))+' · '+esc(who(c.u)):''}</p>`;}).join('')||'<p class="muted">Sin verificaciones en tomas.</p>';paneles.Inventarios?.append(bloqueFichaUI('Verificaciones',[inv]));
  const X=orgCtx(),persona=personaDeBien({...b,id},X),esp=b.espacioId||espacios().find(e=>e.plano&&e.ambId&&e.plano+'/'+e.ambId===b.amb)?.id,rel=document.createElement('div');rel.innerHTML=`<p>Espacio: ${esc(esp?espacioNombre(esp):ubic(b)||'Sin asignar')}</p>${esp?`<button class="btn" data-act="espVer" data-id="${esc(esp)}">Qué hay en este ambiente</button>`:''}<p>Persona a cargo: ${esc(peNombre(persona.id)||persona.tx||b.responsable||'Sin asignar')}</p>${persona.id?`<button class="btn" data-act="peVer" data-id="${esc(persona.id)}">Qué tiene a su cargo esta persona</button>`:''}`;const sis=secs.filter(e=>!paneles.Datos.contains(e)&&!paneles.Mantenimiento.contains(e)&&e!==datos&&e!==hist&&!e.matches('[data-datos-operativos]'));paneles.Relaciones.append(bloqueFichaUI('Espacio, persona y sistemas',[rel,...sis.filter(e=>e.querySelector('h3')&&e.querySelector('h3').textContent!=='Origen de los datos')]));
  paneles.Notas.append(bloqueFichaUI('Observaciones',[notas]));if(!notas.children.length)notas.innerHTML='<p class="muted">Sin observaciones.</p>';for(const aviso of sis.filter(e=>e.matches('.banner')))paneles.Inventarios?.prepend(aviso);if(puNivel('inventario')>0)paneles.Inventarios.append(bloqueFichaUI('Origen de los datos',[find('Origen de los datos')]));
  paneles.Historial.append(bloqueFichaUI('Historial',[hist,...sis.filter(e=>!e.querySelector('h3')&&!e.matches('.banner'))]));
@@ -11716,6 +11800,14 @@ const GUIAS_UI = {
   ]
  ],
  "bienes": [
+  [
+   "Verificación física",
+   [
+    "Consulta la última verificación en la ficha.",
+    "El filtro y el Excel usan el mismo resultado, incluida la toma por ambientes.",
+    "Si falta un resultado, abre Inventarios y pulsa Cargar resultado."
+   ]
+  ],
   ["Filtrar por lugar",["Elige sede, edificio, piso, zona o ambiente. La dirección conserva los filtros.","Sin ambiente muestra bienes sin un ambiente vinculado. Usa Quitar filtros de lugar para ver todos los lugares.","Busca por el nombre vigente o anterior del ambiente. Para cambiar un vínculo, usa Movimientos de bienes."]],
   ["Consultar incidencias",["En la ficha del bien, abre Mantenimiento para ver sus incidencias y su historial.","Registrar incidencia abre el formulario con el bien elegido; revisa los datos antes de guardar.","Consultar o cerrar la ficha no registra cambios."]],
   [
@@ -11732,6 +11824,15 @@ const GUIAS_UI = {
  ],
  "ciclo": [
   [
+   "Recepción con orden de compra",
+   [
+    "Abre el requerimiento aprobado y pulsa Registrar recepción.",
+    "Revisa el proveedor y el número de la orden enlazada. Puedes editarlos.",
+    "Da de alta la misma ficha. La recepción queda en el historial aunque cambie la etapa.",
+    "Si la ficha enlazada ya existía, marca y registra otra unidad solo si compraste otro bien."
+   ]
+  ],
+  [
    "Tramitar altas y bajas",
    [
     "Pulsa Nuevo requerimiento y registra la necesidad y su justificación.",
@@ -11743,6 +11844,14 @@ const GUIAS_UI = {
   ]
  ],
  "fallas": [
+  [
+   "Cotizaciones",
+   [
+    "Revisa las cotizaciones vigentes y elige proveedor.",
+    "Puedes registrar la autorización desde el expediente.",
+    "Al crear la OS revisa el número propuesto desde la OT."
+   ]
+  ],
   ["Filtrar y compartir",["Filtra por etapa, prioridad, espacio o responsable. Ubicación provisional excluye descartadas y duplicadas.","Copia la dirección para conservar los filtros. Atrás y Adelante del navegador recorren sus cambios. El botón Atrás de la app vuelve a la pantalla anterior.","En atención incluye OT canceladas y completadas. Ninguna representa un cierre formal de la incidencia."]],
   ["Registrar el hecho",[
    "Pulsa Registrar incidencia y elige bienes/equipos, un espacio o un elemento no registrado.",
@@ -11805,6 +11914,14 @@ const GUIAS_UI = {
  ],
  "mantenimientos": [
   [
+   "Visitas y cotizaciones",
+   [
+    "En Completar visita, pulsa Poner las mismas horas.",
+    "Completa el inicio, el término o ambos. Se conservan las horas escritas y se omiten las filas No atendido.",
+    "Si una cotización cubre varias OT de una incidencia, consulta el precio del conjunto en la primera OT."
+   ]
+  ],
+  [
    "Atender una OT o visita",
    [
     "Elige Por visita para consultar el grupo de OT o Por orden para las OT individuales y manuales.",
@@ -11818,6 +11935,14 @@ const GUIAS_UI = {
   ]
  ],
  "ordenesCompra": [
+  [
+   "Abrir una orden",
+   [
+    "Busca una orden o filtra la lista.",
+    "Puedes abrir otra orden desde un enlace aunque su fila esté oculta.",
+    "Vuelve a la lista para retomar la búsqueda."
+   ]
+  ],
   [
    "Crear y tramitar una OC u OS",
    [
@@ -11906,6 +12031,14 @@ const GUIAS_UI = {
  ],
  "contratos": [
   [
+   "Conformidad del período",
+   [
+    "Marca los entregables recibidos.",
+    "Para dar conformidad con pendientes, indica el motivo.",
+    "Revisa el aviso en el contrato y al aprobar la OS."
+   ]
+  ],
+  [
    "Asociar un contrato a los planes",
    [
     "El administrador pulsa Nuevo contrato y elige un proveedor activo.",
@@ -11982,6 +12115,14 @@ const GUIAS_UI = {
   ]
  ],
  "inventario": [
+  [
+   "Inventario anual por ambientes",
+   [
+    "Elige un año entre 2027 y 2100.",
+    "Selecciona las sedes y revisa el alcance.",
+    "Al cerrar, consulta el resultado en la ficha y en su historial."
+   ]
+  ],
   [
    "Contar un CR",
    [
@@ -12562,7 +12703,7 @@ function abrirRegistroRutaActualUI() {
     if(r.view==='contratos'&&ceEsPeriodico(d)){ACT.ceContratoVer(r.id);return;}
     const fila = [...UI_FILAS].find(([, f]) => f.id === r.id);
     if (fila) {
-      abrirRegistroUI(fila[0]);
+      abrirRegistroUI(fila[0],true);
       return;
     }
     if (def[0] !== 'v2Registro') {
@@ -13516,12 +13657,12 @@ ACT.openSis = function (id) {
   return abrirFichaRutaUI('sistemas', id);
 };
 const abrirFila1b = abrirRegistroUI;
-abrirRegistroUI = function (key) {
+abrirRegistroUI = function (key,desdeRuta=false) {
   const r = UI_FILAS.get(key);
   if(!r)return;
   const fila=$('#main tr[data-registro="'+CSS.escape(key)+'"]');
-  if(!fila||fila.hidden)return;
-  if(S.view==='bienes'&&r.act==='openBien'&&S.filaCriterioBienes!==criterioBienesUI()&&!filtered().some(b=>b.id===r.id))return;
+  if(!desdeRuta&&(!fila||fila.hidden))return;
+  if(!desdeRuta&&S.view==='bienes'&&r.act==='openBien'&&S.filaCriterioBienes!==criterioBienesUI()&&!filtered().some(b=>b.id===r.id))return;
   if (r && !UI_NAV.applying) {
     const view =
         r.act === 'v2Registro'
@@ -15082,7 +15223,7 @@ function ui4OrganizarFormulario(m) {
   }
 
   // 7. Orden de compra o servicio (ocFormContenido)
-  if (m.classList.contains('v2-orden') || m.querySelector('#ff-mantenimientoId')) {
+  if (m.classList.contains('v2-orden') && m.querySelector('#ff-clase')) {
     const ajustarOc = () => {
       const cl = m.querySelector('#ff-clase')?.value;
       const f = m.querySelector('#ff-mantenimientoId')?.closest('.fld');
@@ -17863,9 +18004,10 @@ function i27PrepararNueva(){
  openForm({
   title:'Nueva toma anual por ambientes',alGuardarPaso:'cerrar',
   note:'Elige las sedes donde se hará el conteo. Cada bien conserva su CR.',
-  fields:[{k:'nombre',l:'Nombre de la toma',v:'Inventario Anual 2027',req:true,full:true,help:'Se imprime en las hojas de conteo y en las actas.'},{k:'anio',l:'Año',t:'number',v:2027,req:true,help:'Año que quedará registrado en la ficha al cerrar.'},
+  fields:[{k:'nombre',l:'Nombre de la toma',v:'Inventario Anual 2027',req:true,full:true,help:'Se imprime en las hojas de conteo y en las actas.'},{k:'anio',l:'Año',t:'number',v:2027,req:true,help:'Desde 2027 hasta 2100. Se registra en la ficha al cerrar.'},
    {k:'sedes',l:'Sedes',t:'checks',opts:sedesCatalogo().filter(([id])=>SEDES[id]),v:sedesCatalogo().filter(([id])=>SEDES[id]).map(([id])=>id),req:true,full:true,help:'Incluye los bienes activos y los ambientes de las sedes elegidas.'}],
   ok:'Revisar alcance',submit:v=>{
+   if(!Number.isInteger(v.anio)||v.anio<2027||v.anio>2100)return {error:'Indica un año de 2027 a 2100.',campo:'anio'};
    const sedes=v.sedes;
    if(!sedes.length)return {error:'Elige al menos una sede.'};
    const fuera=[],A=i27Alcance(sedes,false,fuera);
@@ -18388,14 +18530,24 @@ const ceEnControl = o => !!ceDesde() && e3FechaValida(o.conformidad?.fecha) && o
 const ceMarcaBien = (o,i) => o?.ceBienItems?.[String(i)]===true && o.items?.[i]?.esBien===true;
 const ceRegistrados = (o,i) => ceMarcaBien(o,i)?o.items[i].registrados:0;
 const CE_FALTA_APROBAR='Falta aprobar el requerimiento antes de registrar la recepción.';
-function ceVinculadoRecibido(b,id,i){
- return !!b&&!b._del&&!!b.hist?.some(h=>h.tipo==='Recepción en almacén'&&h.ocId===id&&h.item===i);
+function ceVinculadoRecibido(b,id,i,o=S.data.ordenesCompra[id]){
+ if(!b||b._del)return false;
+ return !!b.hist?.some(h=>{
+  if(h.tipo!=='Recepción en almacén')return false;
+  if(h.ocId)return h.ocId===id&&h.item===i;
+  const creacion=instanteNanos(o?.t),recepcion=instanteNanos(h.t);
+  return creacion!=null&&recepcion!=null&&recepcion>=creacion;
+ });
 }
-function ceFichaPendienteDeRecepcion(b,id,i){
- return !!b&&!b._del&&['requerimiento','aprobado'].includes(b.etapa)&&!ceVinculadoRecibido(b,id,i);
+function ceFichaPendienteDeRecepcion(b,id,i,o){
+ return !!b&&!b._del&&['requerimiento','aprobado'].includes(b.etapa)&&!ceVinculadoRecibido(b,id,i,o);
+}
+function ceAvisoReferencia(b,id,i,o){
+ if(!b||b._del||ceFichaPendienteDeRecepcion(b,id,i,o)||ceVinculadoRecibido(b,id,i,o))return '';
+ return `<p class="banner warn">Este ítem está enlazado a ${esc(ocEtiquetaBien(b))}, que ya existe. Continúa solo si lo comprado es otro bien</p>`;
 }
 function ceRecepcionPendiente(o,id,i,b){
- return o.items[i].cantidad-ceRegistrados(o,i)-Number(ceVinculadoRecibido(b,id,i));
+ return o.items[i].cantidad-ceRegistrados(o,i)-Number(ceVinculadoRecibido(b,id,i,o));
 }
 const ceCuentaFicha = (o,i,n,registrados=ceRegistrados(o,i)) => 'No puedes registrar '+n+'. El ítem tiene '+o.items[i].cantidad+' unidades y ya hay '+registrados+' fichas registradas.';
 const ceBoton = (act,id,t,extra='') => `<button type="button" class="btn sm" data-act="${act}" data-id="${esc(id)}" ${extra}>${esc(t)}</button>`;
@@ -18655,6 +18807,11 @@ function ceImpedimentoPeriodo(c,p){
  if(p.desde>today())return 'El período todavía no empieza.';
  return '';
 }
+function cePendientesHtml(p){
+ if(ceUltima(p)?.resultado!=='conforme')return '';
+ const faltan=p.entregables.filter(x=>!x.recibido).map(x=>x.texto);
+ return faltan.length?`<p class="banner warn">Entregables pendientes: ${esc(faltan.join(', '))}. Motivo: ${esc(ceUltima(p).motivo)}</p>`:'';
+}
 async function ceConformidad(id,pid){
  exigirAdmin();
  const p=cePeriodos(id)+'/'+pid,pc=ceContrato(id);
@@ -18675,6 +18832,9 @@ async function ceConformidad(id,pid){
   n2Texto(v.motivo,0,3000,'Motivo de la conformidad');
   n2Texto(v.ruta,1,2000,'Ruta de la conformidad');
   const entregables=periodo.entregables.map((x,i)=>({...x,recibido:v['e'+i]==='si',ruta:v['r'+i]}));
+  const faltan=entregables.filter(x=>!x.recibido).map(x=>x.texto);
+  if(v.resultado==='conforme'&&faltan.length&&!v.motivo?.trim())
+   return {error:'Entregables pendientes: '+faltan.join(', ')+'. Escribe un motivo para continuar.',campo:'motivo'};
   await ceTransaccion([p,ceOrden(periodo.osId),'personas/'+v.personaId,pc],([actual,o,persona,c])=>{
    const impedimento=ceImpedimentoPeriodo(c,actual);
    if(impedimento)throw Error(impedimento);
@@ -18687,6 +18847,17 @@ async function ceConformidad(id,pid){
   });
   ceFin('Conformidad del período registrada.');
  }});
+ const aviso=document.createElement('p');
+ aviso.className='banner warn';aviso.role='status';
+ $('#ff-motivo').closest('.fld').before(aviso);
+ const actualizar=()=>{
+  const faltan=periodo.entregables.filter((x,i)=>$('#ff-e'+i).value==='no');
+  aviso.hidden=$('#ff-resultado').value!=='conforme'||!faltan.length;
+  aviso.textContent='Entregables pendientes: '+faltan.map(x=>x.texto).join(', ')+'. Para continuar indica el motivo.';
+ };
+ $('#ff-resultado').onchange=actualizar;
+ periodo.entregables.forEach((x,i)=>$('#ff-e'+i).onchange=actualizar);
+ actualizar();
 }
 const ceCamposAdenda = {vigenciaHasta:'Vigencia hasta',montoPeriodo:'Monto por período',alcance:'Alcance',entregables:'Entregables'};
 function ceAdendaVista(d){
@@ -18766,7 +18937,7 @@ async function ceContratoVer(id){
   const marca=p.desde>c.vigenciaHasta?' '+chip('Fuera de vigencia','c-warn'):'';
   return [pid,esc(pid)+marca,money(p.monto),p.entregables.filter(x=>x.recibido).length+' de '+p.entregables.length,
    ult?`<b>${ult.resultado==='conforme'?'Conforme':'Observado'}</b> · ${esc(S.data.personas?.[ult.personaId]?.nombre||ult.personaId)} · ${esc(ult.motivo)} · ${esc(ult.ruta)}
-     <details><summary>Historial (${p.nConformidades})</summary>${Object.values(p.conformidades).map(x=>`<p> ${esc(estadoVisible(x.resultado))} · ${esc(x.motivo)} · ${esc(x.ruta)} · ${n2Fecha(x.t)}</p>`).join('')}</details>`:'Pendiente',
+     ${cePendientesHtml(p)}<details><summary>Historial (${p.nConformidades})</summary>${Object.values(p.conformidades).map(x=>`<p> ${esc(estadoVisible(x.resultado))} · ${esc(x.motivo)} · ${esc(x.ruta)} · ${n2Fecha(x.t)}</p>`).join('')}</details>`:'Pendiente',
    o?`<button type="button" class="btn link" data-act="ocVer" data-id="${esc(p.osId)}">${esc(ceFolio(o))}</button>`+' '+esc(ceEstadoOSPeriodo(o)):'—',o?.estado==='atendida'?ceBoton('ceSustentoVer',p.osId,ceEstadoSustento(o)):'—',
    cePuede()&&o?.estado==='borrador'&&!ceImpedimentoPeriodo(c,p)?ceBoton('ceConformidad',id,'Registrar conformidad',`data-periodo="${esc(pid)}"`):''];
  });
@@ -18796,12 +18967,13 @@ function ceBienesVer(id){
  const o=S.data.ordenesCompra[id];
  if(o?.clase!=='OC'||!['aprobada','atendida'].includes(o.estado))return;
  const filas=o.items.map((x,i)=>{
-  const esBien=ceMarcaBien(o,i),b=S.data.bienes[x.bienId],recibido=ceVinculadoRecibido(b,id,i);
-  const pendiente=ceFichaPendienteDeRecepcion(b,id,i),recepcionVinculada=recibido||pendiente;
-  const n=ceRegistrados(o,i)+Number(recibido),faltaFicha=x.bienId&&(!b||b._del);
+  const esBien=ceMarcaBien(o,i),b=S.data.bienes[x.bienId],recibido=ceVinculadoRecibido(b,id,i,o);
+  const pendiente=ceFichaPendienteDeRecepcion(b,id,i,o),recepcionVinculada=recibido||pendiente;
+  const n=x.cantidad-ceRecepcionPendiente(o,id,i,b),faltaFicha=x.bienId&&(!b||b._del);
   const recibe=!faltaFicha&&Number.isInteger(x.cantidad)&&n<x.cantidad&&(pendiente?b.etapa==='aprobado':esBien);
   return [i,esc((i+1)+' · '+x.descripcion),x.cantidad,esBien||recepcionVinculada?'Sí':'—',esBien||recepcionVinculada?`${n} de ${x.cantidad}`:'—',
    `${faltaFicha?'<p class="err">La ficha vinculada ya no está disponible.</p>':b?ceBoton('openBien',x.bienId,'Ver ficha vinculada'):''}
+   ${cePuede()&&n<x.cantidad&&(!esBien||o.estado==='atendida')?ceAvisoReferencia(b,id,i,o):''}
    ${pendiente&&b.etapa==='requerimiento'?`<p class="banner warn">${CE_FALTA_APROBAR}</p>`:''}
    ${cePuede()&&recibido&&b.etapa==='recibido'?ceBoton('alta',x.bienId,'Dar de alta'):''}
    ${cePuede()&&!esBien&&Number.isInteger(x.cantidad)&&(!recepcionVinculada||x.cantidad>1)?ceBoton('ceMarcarBien',id,'Marcar como bien',`data-item="${i}"`):''}
@@ -18816,7 +18988,7 @@ function ceMarcarBien(id,i){
  exigirAdmin();
  const p=ceOrden(id),o=S.data.ordenesCompra[id],x=o?.items?.[i],marca=!ceMarcaBien(o,i);
  if(!x||!Number.isInteger(x.cantidad)||ceRegistrados(o,i)>0)return;
- openForm({title:marca?'Marcar como bien':'Quitar marca de bien',note:esc(x.descripcion),fields:[],ok:'Confirmar',
+ openForm({title:marca?'Marcar como bien':'Quitar marca de bien',note:esc(x.descripcion)+(marca?ceAvisoReferencia(S.data.bienes[x.bienId],id,i,o):''),fields:[],ok:'Confirmar',
   submit:async()=>{
    await ceTransaccion([p],([actual])=>{
     if(actual?.clase!=='OC'||!['aprobada','atendida'].includes(actual.estado)||jsonEstable(actual.items[i])!==jsonEstable(x)||
@@ -18844,7 +19016,7 @@ function ceRecibirFichaVinculada(id,i,o,x,b){
   await ceTransaccion([orden,ruta,'tiposBien/'+v.tipoBienId],([actual,ficha,tipo])=>{
    const item=actual?.items?.[i];
    if(actual?.clase!=='OC'||actual.estado!=='atendida'||item?.bienId!==x.bienId||
-      !Number.isInteger(item.cantidad)||ceRegistrados(actual,i)>=item.cantidad||ficha?._del||ficha?.etapa!=='aprobado'||!n2Activo(tipo))
+      !Number.isInteger(item.cantidad)||ceRegistrados(actual,i)>=item.cantidad||ficha?._del||ficha?.etapa!=='aprobado'||ceVinculadoRecibido(ficha,id,i,actual)||!n2Activo(tipo))
     throw Error('La orden, el tipo o la ficha vinculada cambió. Revisa la recepción.');
    const {campos,evento}=bienRecepcion({tipoBienId:v.tipoBienId,fechaRec:v.fechaRec,proveedor,
     area:ficha.area||arNombre(actual.areaId)||'',documento:[actual.numero,v.guia].filter(Boolean).join(' · ')});
@@ -18861,11 +19033,12 @@ function ceRecibir(id,i){
  if(o?.estado!=='atendida'||o.clase!=='OC'||!x||!Number.isInteger(x.cantidad))throw Error('Elige un ítem de bienes de una OC atendida.');
  const b=S.data.bienes[x.bienId];
  if(x.bienId&&(!b||b._del))throw Error('La ficha vinculada no está disponible. Revisa el bien del ítem.');
- if(ceFichaPendienteDeRecepcion(b,id,i))return ceRecibirFichaVinculada(id,i,o,x,b);
+ if(ceFichaPendienteDeRecepcion(b,id,i,o))return ceRecibirFichaVinculada(id,i,o,x,b);
  if(!ceMarcaBien(o,i))throw Error('Marca el ítem como bien para registrar las unidades recibidas.');
  const quedan=ceRecepcionPendiente(o,id,i,b);
+ if(x.bienId&&quedan<=0)throw Error('Ya se recibieron todas las unidades de este ítem.');
  openForm({title:'Registrar bienes recibidos · ítem '+(i+1),wide:true,ok:'Ver vista previa',
-  note:`<p>${esc(x.descripcion)} · ${quedan===1?'queda 1 unidad':'quedan '+quedan+' unidades'}</p>`,fields:[
+  note:`${ceAvisoReferencia(b,id,i,o)}<p>${esc(x.descripcion)} · ${quedan===1?'queda 1 unidad':'quedan '+quedan+' unidades'}</p>`,fields:[
    {k:'n',l:'Unidades a registrar',t:'number',v:Math.max(1,Math.min(10,quedan)),req:true,help:'Hasta 10 unidades por operación.'},
    {k:'tipoBienId',l:'Tipo de bien',t:'select',req:true,opts:[['','Elige el tipo'],...tiposBien().filter(n2Activo).map(t=>[t.id,t.nombre])]},
    {k:'fechaRec',l:'Fecha de recepción',t:'date',v:today(),req:true},
@@ -18885,10 +19058,11 @@ function ceRecibir(id,i){
       if(actual?.estado!=='atendida'||actual.clase!=='OC'||!ceMarcaBien(actual,i)||!n2Activo(tipo)||fichas.some(Boolean)||
        actual.items[i].bienId!==x.bienId)
        throw Error('La orden o el tipo de bien cambió. Vuelve a abrir la recepción.');
-      if(vinculo.length&&(!vinculada||ceFichaPendienteDeRecepcion(vinculada,id,i)))
+      if(vinculo.length&&(!vinculada||vinculada._del||ceFichaPendienteDeRecepcion(vinculada,id,i,actual)))
        throw Error('La ficha vinculada cambió. Revisa el ítem antes de registrar la recepción.');
       const item=actual.items[i],r=ceRegistrados(actual,i);
-      if(v.n>ceRecepcionPendiente(actual,id,i,vinculada))throw Error(ceCuentaFicha(actual,i,v.n,item.cantidad-ceRecepcionPendiente(actual,id,i,vinculada)));
+      const disponibles=ceRecepcionPendiente(actual,id,i,vinculada);
+      if(v.n>disponibles)throw Error(ceCuentaFicha(actual,i,v.n,item.cantidad-disponibles));
       const items=actual.items.slice();
       items[i]={...item,registrados:r+v.n};
       const datos={nombre:item.descripcion,tipoBienId:v.tipoBienId,proveedor,documento:actual.numero,fechaRec:v.fechaRec,lugarRecepcion:v.lugarRecepcion,
@@ -19048,6 +19222,15 @@ Object.assign(ACT,{
  }
 });
 for(const k of ['ceConfig','ceRemitir','ceObservar','ceContratoNuevo','ceGenerar','ceAdenda','ceConformidad','ceMarcarBien','ceRecibir'])ADMIN_ACT.add(k);
+ACT.cargarResultadoToma=async tid=>{
+ const id=S.sel;
+ if(!id||!i27Modo(S.data.tomas[tid]))return;
+ const c=await leerCR('tomas/'+tid+'/conteos/'+id);
+ if(!c?.r)return toast('No hay un resultado guardado para este bien.');
+ (S.data['tomas/'+tid+'/conteos']||={})[id]=c;
+ if(S.sel===id)renderDrawer();
+};
+RO_OK.push('cargarResultadoToma');
 RO_OK.push('ceSustentoVer','ceSustentoImprimir','ceContratoVer','ceBandejaExcel','cePeriodosExcel','ceBienesVer');
 const ceStyle=document.createElement('style');
 ceStyle.textContent=`
